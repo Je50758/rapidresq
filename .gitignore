@@ -1,0 +1,10 @@
+target/
+.env
+.env.*
+!.env.example
+apache-maven-3.9.9/
+*.log
+*.iml
+.idea/
+.vscode/
+Thumbs.db

@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Live Disaster Map | RapidResQ</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/css/styles.css">
+  <style>
+    .map-shell { display: grid; grid-template-columns: 1fr 360px; gap: 1.25rem; align-items: start; }
+    #disaster-map { height: 68vh; min-height: 420px; border-radius: var(--radius-md); border: 1px solid var(--border-light); z-index: 1; }
+    .map-side { display: flex; flex-direction: column; gap: 1rem; max-height: 68vh; overflow-y: auto; }
+    .map-filter { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+    .map-filter button { font-size: 0.75rem; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border-light); background: transparent; color: var(--text-main); cursor: pointer; }
+    .map-filter button.active { background: var(--accent-red); color: #fff; border-color: var(--accent-red); }
+    .legend-row { display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; color: var(--text-muted); }
+    .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+    .incident-row { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 0; border-bottom: 1px solid var(--border-light); cursor: pointer; }
+    .incident-row:last-child { border-bottom: none; }
+    .incident-row:hover { background: rgba(148, 163, 184, 0.08); }
+    .ai-meter { height: 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.25); overflow: hidden; margin-top: 4px; }
+    .ai-meter > span { display: block; height: 100%; }
+    .ai-badge { font-size: 0.65rem; font-weight: 800; padding: 1px 7px; border-radius: 999px; letter-spacing: 0.03em; }
+    .ai-good { background: rgba(16, 185, 129, 0.15); color: #10B981; }
+    .ai-check { background: rgba(245, 158, 11, 0.15); color: #F59E0B; }
+    .ai-bad { background: rgba(239, 68, 68, 0.15); color: #EF4444; }
+    .marker-pin { display: flex; align-items: center; justify-content: center; font-size: 18px; width: 32px; height: 32px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+    .marker-pin > span { transform: rotate(45deg); }
+    .leaflet-popup-content { font-size: 0.82rem; line-height: 1.45; }
+    @media (max-width: 980px) { .map-shell { grid-template-columns: 1fr; } .map-side { max-height: none; } }
+  </style>
+</head>
+<body>
+  <div id="navbar-placeholder"></div>
+
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title"><span>🗺️</span> Live Disaster Situation Map</h1>
+        <p class="page-subtitle">Every report, response unit and safe area in Bangladesh on one map. Free-text addresses are placed automatically.</p>
+      </div>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+        <span class="badge badge-low" id="map-updated">Loading…</span>
+        <a href="/report-incident.html" class="btn btn-danger btn-sm">🚨 Report Emergency</a>
+      </div>
+    </div>
+
+    <div class="map-shell">
+      <div id="disaster-map"></div>
+
+      <div class="map-side">
+        <div class="card" style="padding:1rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.6rem;">
+            <strong style="font-size:0.9rem;">Map filters</strong>
+            <button class="btn btn-outline btn-sm" style="font-size:0.7rem; padding:2px 8px;" onclick="fitAll()">Fit all</button>
+          </div>
+          <div class="map-filter" id="type-filters">
+            <button data-type="ALL" class="active">All</button>
+            <button data-type="FIRE">🔥 Fire</button>
+            <button data-type="FLOOD">🌊 Flood</button>
+            <button data-type="ACCIDENT">🚗 Accident</button>
+            <button data-type="EARTHQUAKE">🌋 Quake</button>
+          </div>
+          <div class="map-filter" id="layer-filters" style="margin-top:0.5rem;">
+            <button data-layer="incidents" class="active">Incidents</button>
+            <button data-layer="teams" class="active">Response units</button>
+            <button data-layer="shelters" class="active">Safe areas</button>
+          </div>
+          <div style="margin-top:0.8rem; display:flex; flex-direction:column; gap:0.35rem;">
+            <div class="legend-row"><span class="dot" style="background:#EF4444;"></span> Critical</div>
+            <div class="legend-row"><span class="dot" style="background:#F97316;"></span> High</div>
+            <div class="legend-row"><span class="dot" style="background:#EAB308;"></span> Moderate</div>
+            <div class="legend-row"><span class="dot" style="background:#22C55E;"></span> Low</div>
+            <div class="legend-row"><span class="dot" style="background:#3B82F6;"></span> Response unit</div>
+            <div class="legend-row"><span class="dot" style="background:#14B8A6;"></span> Safe area / shelter</div>
+          </div>
+        </div>
+
+        <div class="card" style="padding:1rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.4rem;">
+            <strong style="font-size:0.9rem;">📋 Reported incidents</strong>
+            <span style="font-size:0.75rem; color:var(--text-muted);" id="incident-count"></span>
+          </div>
+          <p style="font-size:0.72rem; color:var(--text-muted); margin:0 0 0.5rem;">Colour bar = AI authenticity score. Click a row to find it on the map.</p>
+          <div id="incident-list"></div>
+        </div>
+
+        <div class="card" id="ai-card" style="padding:1rem; display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem;">
+            <strong style="font-size:0.9rem;">🤖 AI authenticity check</strong>
+            <button class="btn btn-outline btn-sm" style="font-size:0.65rem; padding:2px 7px;" onclick="document.getElementById('ai-card').style.display='none'">Close</button>
+          </div>
+          <div id="ai-content" style="font-size:0.78rem; color:var(--text-muted);">Pick an incident.</div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/js/api.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      RapidResQ.renderNavbar('map');
+      startMap();
+    });
+
+    const SEV_COLOR = { CRITICAL: '#EF4444', HIGH: '#F97316', MODERATE: '#EAB308', LOW: '#22C55E' };
+    const SEV_LABEL = { CRITICAL: 'Critical', HIGH: 'High', MODERATE: 'Moderate', LOW: 'Low' };
+    const TYPE_ICON = { FIRE: '🔥', FLOOD: '🌊', ACCIDENT: '🚗', EARTHQUAKE: '🌋' };
+    const TYPE_LABEL = { FIRE: 'Fire', FLOOD: 'Flood', ACCIDENT: 'Accident', EARTHQUAKE: 'Earthquake' };
+
+    let map, incidentLayer, teamLayer, shelterLayer;
+    let data = { incidents: [], teams: [], shelters: [] };
+    let typeFilter = 'ALL';
+    const layers = { incidents: true, teams: true, shelters: true };
+    const markerIndex = {};
+
+    function startMap() {
+      map = L.map('disaster-map', { zoomControl: true }).setView([23.8103, 90.4125], 8);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(map);
+
+      incidentLayer = L.layerGroup().addTo(map);
+      teamLayer = L.layerGroup().addTo(map);
+      shelterLayer = L.layerGroup().addTo(map);
+
+      document.querySelectorAll('#type-filters button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          typeFilter = btn.dataset.type;
+          document.querySelectorAll('#type-filters button').forEach(b => b.classList.toggle('active', b === btn));
+          draw();
+        });
+      });
+      document.querySelectorAll('#layer-filters button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const layer = btn.dataset.layer;
+          layers[layer] = !layers[layer];
+          btn.classList.toggle('active', layers[layer]);
+          draw();
+        });
+      });
+
+      load();
+      setInterval(load, 15000);
+    }
+
+    async function load() {
+      try {
+        const res = await fetch('/api/public/incidents/map');
+        if (!res.ok) throw new Error('Map data unavailable');
+        data = await res.json();
+        document.getElementById('map-updated').textContent =
+          'Live · updated ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        draw();
+        renderList();
+      } catch (err) {
+        document.getElementById('map-updated').textContent = 'Map data unavailable — retrying';
+      }
+    }
+
+    function draw() {
+      incidentLayer.clearLayers();
+      teamLayer.clearLayers();
+      shelterLayer.clearLayers();
+      Object.keys(markerIndex).forEach(k => delete markerIndex[k]);
+
+      if (layers.incidents) {
+        data.incidents.filter(i => typeFilter === 'ALL' || i.disasterType === typeFilter).forEach(inc => {
+          const color = SEV_COLOR[inc.severity] || '#EAB308';
+          const icon = L.divIcon({
+            className: '',
+            html: `<div class="marker-pin" style="background:${color};"><span>${TYPE_ICON[inc.disasterType] || '⚠️'}</span></div>`,
+            iconSize: [32, 32],
+            iconAnchor: [16, 32],
+            popupAnchor: [0, -28]
+          });
+          const marker = L.marker([inc.latitude, inc.longitude], { icon }).addTo(incidentLayer);
+          marker.bindPopup(popupHtml(inc));
+          markerIndex[inc.id] = marker;
+        });
+      }
+
+      if (layers.teams) {
+        data.teams.forEach(t => {
+          const icon = L.divIcon({
+            className: '',
+            html: `<div style="width:26px;height:26px;border-radius:6px;background:#3B82F6;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;font-size:13px;">🚑</div>`,
+            iconSize: [26, 26],
+            iconAnchor: [13, 13]
+          });
+          L.marker([t.latitude, t.longitude], { icon }).addTo(teamLayer)
+            .bindPopup(`<strong>${t.name}</strong><br>${t.specialization}<br>Status: <b>${t.status}</b>${t.currentIncidentId ? '<br>Mission: ' + t.currentIncidentId : ''}`);
+        });
+      }
+
+      if (layers.shelters) {
+        data.shelters.forEach(s => {
+          const icon = L.divIcon({
+            className: '',
+            html: `<div style="width:22px;height:22px;border-radius:50%;background:#14B8A6;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;font-size:11px;">🏠</div>`,
+            iconSize: [22, 22],
+            iconAnchor: [11, 11]
+          });
+          L.marker([s.latitude, s.longitude], { icon }).addTo(shelterLayer)
+            .bindPopup(`<strong>${s.name}</strong><br>${s.address}<br>Capacity: ${s.capacity} people<br>${s.water ? '💧 Water supply · ' : ''}${s.medical ? '🩺 Medical point' : ''}`);
+        });
+      }
+    }
+
+    function popupHtml(inc) {
+      const color = SEV_COLOR[inc.severity] || '#EAB308';
+      const aiClass = inc.aiScore >= 75 ? 'ai-good' : inc.aiScore >= 45 ? 'ai-check' : 'ai-bad';
+      return `
+        <strong>${TYPE_ICON[inc.disasterType] || ''} ${inc.id} — ${inc.location}</strong><br>
+        <span style="color:${color};font-weight:700;">${SEV_LABEL[inc.severity] || inc.severity}</span>
+        · ${inc.status.replace('_', ' ')}<br>
+        Injured: ${inc.injuredCount} · Reports: ${inc.reportCount} · Priority ${inc.priority}<br>
+        <span style="font-size:0.75rem;color:#64748B;">${inc.reportedAt}${inc.gpsExact ? ' · GPS exact' : ' · map position estimated'}</span><br>
+        <div style="margin-top:6px;display:flex;align-items:center;gap:6px;">
+          <span class="ai-badge ${aiClass}">🤖 AI ${inc.aiScore}/100</span>
+          <span style="font-size:0.72rem;color:#64748B;">${inc.aiVerdict.replace(/_/g, ' ').toLowerCase()}</span>
+        </div>`;
+    }
+
+    function renderList() {
+      const list = document.getElementById('incident-list');
+      const rows = data.incidents
+        .filter(i => typeFilter === 'ALL' || i.disasterType === typeFilter)
+        .sort((a, b) => b.priority - a.priority);
+      document.getElementById('incident-count').textContent = rows.length + ' active';
+
+      if (!rows.length) {
+        list.innerHTML = '<p style="font-size:0.8rem;color:var(--text-muted);">No incident matches this filter.</p>';
+        return;
+      }
+
+      list.innerHTML = rows.map(inc => {
+        const color = SEV_COLOR[inc.severity] || '#EAB308';
+        const aiClass = inc.aiScore >= 75 ? 'ai-good' : inc.aiScore >= 45 ? 'ai-check' : 'ai-bad';
+        return `
+          <div class="incident-row" onclick="focusIncident('${inc.id}')">
+            <div style="min-width:0;">
+              <div style="font-weight:700;font-size:0.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                ${TYPE_ICON[inc.disasterType] || ''} ${inc.location}
+              </div>
+              <div style="font-size:0.72rem;color:var(--text-muted);">${inc.id} · ${SEV_LABEL[inc.severity]} · ${inc.status.replace('_', ' ')}</div>
+              <div class="ai-meter"><span style="width:${inc.aiScore}%;background:${color};"></span></div>
+            </div>
+            <div style="text-align:right;white-space:nowrap;">
+              <span class="ai-badge ${aiClass}">${inc.aiScore}</span>
+              <div style="font-size:0.65rem;color:var(--text-muted);margin-top:3px;">prio ${inc.priority}</div>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function focusIncident(id) {
+      const marker = markerIndex[id];
+      const inc = data.incidents.find(i => i.id === id);
+      if (marker && inc) {
+        map.flyTo([inc.latitude, inc.longitude], 14, { duration: 0.8 });
+        marker.openPopup();
+      }
+      loadAiDetails(id);
+    }
+
+    // Full AI assessment with every merged signal: shown to admins / response teams.
+    async function loadAiDetails(id) {
+      const card = document.getElementById('ai-card');
+      const box = document.getElementById('ai-content');
+      if (!RapidResQ.isAuthenticated() ||
+          (!RapidResQ.hasRole('ADMIN') && !RapidResQ.hasRole('RESPONSE_TEAM'))) {
+        return;
+      }
+      card.style.display = 'block';
+      box.innerHTML = 'Running AI check…';
+      try {
+        const a = await RapidResQ.api.getAiVerification(id);
+        const cls = a.aiScore >= 75 ? 'ai-good' : a.aiScore >= 45 ? 'ai-check' : 'ai-bad';
+        const rows = (a.factors || []).map(f => `
+          <div style="display:flex; justify-content:space-between; gap:0.6rem; padding:0.4rem 0; border-bottom:1px solid var(--border-light);">
+            <div>
+              <div style="font-weight:700; color:var(--text-main);">${f.passed ? '✅' : '⚠️'} ${f.name}</div>
+              <div style="font-size:0.7rem;">${f.detail}</div>
+            </div>
+            <div style="white-space:nowrap; font-weight:700; color:var(--text-main);">${f.points}/${f.maxPoints}</div>
+          </div>`).join('');
+        box.innerHTML = `
+          <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.4rem;">
+            <span class="ai-badge ${cls}" style="font-size:0.8rem; padding:3px 9px;">${a.aiScore}/100</span>
+            <span style="font-weight:700; color:var(--text-main);">${a.verdict.replace(/_/g, ' ')}</span>
+          </div>
+          <p style="margin:0 0 0.5rem; color:var(--text-main);">${a.summary}</p>
+          <div style="margin-bottom:0.45rem;"><strong style="color:var(--text-main);">What to do:</strong> ${a.recommendation}</div>
+          ${rows}`;
+      } catch (err) {
+        box.innerHTML = 'AI check failed: ' + (err.message || 'try again');
+      }
+    }
+
+    function fitAll() {
+      const points = [
+        ...data.incidents.map(i => [i.latitude, i.longitude]),
+        ...data.teams.map(t => [t.latitude, t.longitude])
+      ];
+      if (points.length) map.fitBounds(points, { padding: [40, 40] });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Report Emergency | RapidResQ</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <!-- Global Navbar -->
+  <div id="navbar-placeholder"></div>
+
+  <main class="main-content">
+    <div style="max-width: 860px; margin: 0 auto;">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title" style="color:var(--accent-red);">
+            <span>🚨</span> Lodging Emergency Incident
+          </h1>
+          <p class="page-subtitle">Immediate transmission to national disaster coordination and emergency triage grid</p>
+        </div>
+        <a href="/dashboard.html" class="btn btn-outline btn-sm">&larr; Back to Dashboard</a>
+      </div>
+
+      <div style="display:grid; grid-template-columns: 2fr 1fr; gap:1.75rem; align-items:start;">
+        <!-- Form Container -->
+        <div class="card" style="padding:2rem;">
+          <form id="incident-form">
+            <!-- 1. Disaster Type Selector -->
+            <label class="form-label" style="font-size:0.95rem; margin-bottom:0.75rem;">1. Select Disaster Category</label>
+            <div class="type-grid">
+              <label class="type-card-label">
+                <input type="radio" name="disasterType" value="FIRE" class="type-card-input" checked>
+                <div class="type-card">
+                  <div class="type-icon">🔥</div>
+                  <div class="type-name">Fire</div>
+                </div>
+              </label>
+
+              <label class="type-card-label">
+                <input type="radio" name="disasterType" value="FLOOD" class="type-card-input">
+                <div class="type-card">
+                  <div class="type-icon">🌊</div>
+                  <div class="type-name">Flood</div>
+                </div>
+              </label>
+
+              <label class="type-card-label">
+                <input type="radio" name="disasterType" value="ACCIDENT" class="type-card-input">
+                <div class="type-card">
+                  <div class="type-icon">🚗</div>
+                  <div class="type-name">Accident</div>
+                </div>
+              </label>
+
+              <label class="type-card-label">
+                <input type="radio" name="disasterType" value="EARTHQUAKE" class="type-card-input">
+                <div class="type-card">
+                  <div class="type-icon">🌋</div>
+                  <div class="type-name">Quake</div>
+                </div>
+              </label>
+            </div>
+
+            <!-- 2. Location & Bangladesh Quick Selector -->
+            <div class="form-group">
+              <label class="form-label" for="location">2. Incident Location / Sector</label>
+              <input type="text" id="location" class="form-control" placeholder="e.g. Korail Slum, Mohakhali, Dhaka" required>
+              <div style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-top:0.4rem;">
+                <span style="font-size:0.75rem; color:var(--text-muted); align-self:center;">Quick Fill:</span>
+                <button type="button" class="btn btn-outline btn-sm" style="font-size:0.7rem; padding:1px 6px;" onclick="setLocation('Mohakhali Wireless Gate, Dhaka')">Mohakhali, Dhaka</button>
+                <button type="button" class="btn btn-outline btn-sm" style="font-size:0.7rem; padding:1px 6px;" onclick="setLocation('Dhaka-Chittagong Highway, Feni')">Feni Highway</button>
+                <button type="button" class="btn btn-outline btn-sm" style="font-size:0.7rem; padding:1px 6px;" onclick="setLocation('Sunamganj Sadar Haor Basin')">Sunamganj Haor</button>
+                <button type="button" class="btn btn-outline btn-sm" style="font-size:0.7rem; padding:1px 6px;" onclick="setLocation('Sitakunda Industrial Zone, Ctg')">Sitakunda</button>
+              </div>
+            </div>
+
+            <!-- 3. Severity & Injured Grid -->
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
+              <div class="form-group">
+                <label class="form-label" for="severity">3. Threat Severity Level</label>
+                <select id="severity" class="form-control form-select" required>
+                  <option value="CRITICAL" selected>🚨 CRITICAL (Imminent Loss of Life)</option>
+                  <option value="HIGH">⚠️ HIGH (Substantial Threat)</option>
+                  <option value="MODERATE">ℹ️ MODERATE (Localized Emergency)</option>
+                  <option value="LOW">🟢 LOW (Minor Alert)</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="injuredCount">Casualties / Injured Count</label>
+                <input type="number" id="injuredCount" class="form-control" value="0" min="0" required>
+              </div>
+            </div>
+
+            <!-- 4. Polymorphic Dynamic Fields Container -->
+            <div style="background:var(--bg-card-subtle); border:1px solid var(--border-light); border-radius:var(--radius-md); padding:1.25rem; margin-bottom:1.25rem;">
+              <div style="font-size:0.85rem; font-weight:700; color:var(--primary); margin-bottom:0.75rem;" id="dynamic-fields-header">
+                🔥 Fire Outbreak Parameters
+              </div>
+
+              <!-- FIRE fields -->
+              <div id="fields-fire" class="dynamic-group">
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label" for="fireAlarmLevel">Fire Alarm Level (1 - 5)</label>
+                    <select id="fireAlarmLevel" class="form-control form-select">
+                      <option value="1">Level 1 (Single structure)</option>
+                      <option value="2">Level 2 (Multiple units)</option>
+                      <option value="3">Level 3 (Major complex)</option>
+                      <option value="4" selected>Level 4 (Severe multi-block)</option>
+                      <option value="5">Level 5 (Catastrophic general alarm)</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin-bottom:0; display:flex; flex-direction:column; justify-content:center;">
+                    <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer; font-weight:600; font-size:0.85rem; margin-top:1.2rem;">
+                      <input type="checkbox" id="chemicalOrGasHazard" checked style="width:18px; height:18px;">
+                      <span>⚠️ Chemical or Gas Hazard</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <!-- FLOOD fields -->
+              <div id="fields-flood" class="dynamic-group" style="display:none;">
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label" for="waterLevelMeters">Water Depth (Meters)</label>
+                    <input type="number" id="waterLevelMeters" class="form-control" value="2.5" step="0.1" min="0">
+                  </div>
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label" for="strandedPeopleCount">Stranded Citizens Count</label>
+                    <input type="number" id="strandedPeopleCount" class="form-control" value="25" min="0">
+                  </div>
+                </div>
+              </div>
+
+              <!-- ACCIDENT fields -->
+              <div id="fields-accident" class="dynamic-group" style="display:none;">
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label" for="vehiclesInvolved">Vehicles Involved</label>
+                    <input type="number" id="vehiclesInvolved" class="form-control" value="2" min="1">
+                  </div>
+                  <div class="form-group" style="margin-bottom:0; display:flex; flex-direction:column; justify-content:center;">
+                    <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer; font-weight:600; font-size:0.85rem; margin-top:1.2rem;">
+                      <input type="checkbox" id="highwayOrTrain" checked style="width:18px; height:18px;">
+                      <span>🚆 Highway or Train Collision</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <!-- EARTHQUAKE fields -->
+              <div id="fields-earthquake" class="dynamic-group" style="display:none;">
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label" for="magnitudeRichter">Richter Magnitude (ML)</label>
+                    <input type="number" id="magnitudeRichter" class="form-control" value="5.8" step="0.1" min="1" max="10">
+                  </div>
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label" for="collapsedBuildingsCount">Collapsed Structures</label>
+                    <input type="number" id="collapsedBuildingsCount" class="form-control" value="1" min="0">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 5. Description Textarea + Voice reporting -->
+            <div class="form-group">
+              <label class="form-label" for="description">5. Detailed Situation Briefing</label>
+
+              <div class="voice-panel">
+                <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                  <span style="font-size:0.85rem; font-weight:700;">🎙️ Speak your report</span>
+                  <select id="voice-language" class="form-control form-select" style="max-width:170px; font-size:0.8rem; padding:0.35rem 0.5rem;">
+                    <option value="bn-BD">বাংলা (Bangla)</option>
+                    <option value="en-US">English</option>
+                  </select>
+                  <button type="button" id="voice-btn" class="btn btn-outline btn-sm" onclick="toggleVoice()">🎤 Start speaking</button>
+                </div>
+                <div id="voice-status" class="voice-status">Tap the microphone, then speak in Bangla or English. The text goes into the briefing box below.</div>
+              </div>
+
+              <textarea id="description" class="form-control" placeholder="Describe the ongoing crisis, hazards, affected landmarks, and trapped persons..." required>Rapid fire spreading across wooden structures near local marketplace.</textarea>
+            </div>
+
+            <button type="submit" class="btn btn-danger btn-lg" style="width:100%; font-size:1.05rem;">
+              Transmit Immediate Emergency Alert 🚨
+            </button>
+          </form>
+        </div>
+
+        <!-- Live Urgency Score Preview Sidecard -->
+        <div style="display:flex; flex-direction:column; gap:1.25rem;">
+          <div class="card" style="text-align:center; padding:1.5rem; border:2px solid var(--border-light);">
+            <div style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; font-weight:700; color:var(--text-muted);">
+              Triage Priority Simulator
+            </div>
+            <div style="font-size:3rem; font-family:var(--font-mono); font-weight:800; color:var(--accent-red); margin:0.5rem 0;" id="simulated-score">
+              0.0
+            </div>
+            <div id="escalation-badge" style="display:inline-block; font-size:0.75rem; font-weight:700; padding:0.25rem 0.65rem; border-radius:999px; background:var(--accent-red-soft); color:var(--accent-red); margin-bottom:0.75rem;">
+              🚨 Will Trigger 999 Escalation
+            </div>
+            <p style="font-size:0.8rem; color:var(--text-muted); line-height:1.4;">
+              Calculated dynamically using the system's polymorphic priority algorithm based on disaster type, casualties, and threat level.
+            </p>
+          </div>
+
+          <div class="card" style="padding:1.25rem;">
+            <div style="font-size:0.85rem; font-weight:800; margin-bottom:0.35rem;">📍 Pin the exact location</div>
+            <p style="font-size:0.75rem; color:var(--text-muted); line-height:1.4; margin:0 0 0.6rem;">
+              Optional. A map pin helps rescue units find the spot faster and raises the AI authenticity score.
+            </p>
+            <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="openPicker()">Open map picker</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="useMyLocation()">Use my location</button>
+            </div>
+            <div id="picker-map" style="height:190px; margin-top:0.65rem; border-radius:8px; border:1px solid var(--border-light); display:none; z-index:1;"></div>
+            <div id="coord-label" style="font-size:0.72rem; color:var(--text-muted); margin-top:0.45rem;">No pin set. The map will estimate the position from the address.</div>
+            <input type="hidden" id="latitude">
+            <input type="hidden" id="longitude">
+          </div>
+
+          <div class="card" style="font-size:0.8rem; color:var(--text-muted); line-height:1.6;">
+            <strong style="color:var(--primary); font-size:0.85rem; display:block; margin-bottom:0.35rem;">🛡️ Trust & Verification</strong>
+            Your report will be lodged with your account's Trust Rating. Once verified by 3 citizens, you earn <strong>+5 Trust points</strong>! False alarms incur <strong>-20 points</strong>.
+            <div style="margin-top:0.5rem;">Every report also gets an <strong>AI authenticity score</strong> that merges your trust rating, confirmations, nearby reports, location and description detail.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/js/api.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      RapidResQ.renderNavbar('report');
+
+      // Disaster type switch listeners
+      document.querySelectorAll('input[name="disasterType"]').forEach(radio => {
+        radio.addEventListener('change', () => {
+          updateDynamicFields();
+          calculateSimulatedPriority();
+        });
+      });
+
+      // Recalculate priority on any input change
+      const watchInputs = ['severity', 'injuredCount', 'fireAlarmLevel', 'chemicalOrGasHazard', 'waterLevelMeters', 'strandedPeopleCount', 'vehiclesInvolved', 'highwayOrTrain', 'magnitudeRichter', 'collapsedBuildingsCount'];
+      watchInputs.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.addEventListener('input', calculateSimulatedPriority);
+          el.addEventListener('change', calculateSimulatedPriority);
+        }
+      });
+
+      // Form submission
+      document.getElementById('incident-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        
+        const disasterType = document.querySelector('input[name="disasterType"]:checked').value;
+        const location = document.getElementById('location').value.trim();
+        const severity = document.getElementById('severity').value;
+        const injuredCount = parseInt(document.getElementById('injuredCount').value) || 0;
+        const description = document.getElementById('description').value.trim();
+
+        const payload = {
+          disasterType,
+          location,
+          severity,
+          injuredCount,
+          description,
+          fireAlarmLevel: parseInt(document.getElementById('fireAlarmLevel').value) || 1,
+          chemicalOrGasHazard: document.getElementById('chemicalOrGasHazard').checked,
+          waterLevelMeters: parseFloat(document.getElementById('waterLevelMeters').value) || 0,
+          strandedPeopleCount: parseInt(document.getElementById('strandedPeopleCount').value) || 0,
+          vehiclesInvolved: parseInt(document.getElementById('vehiclesInvolved').value) || 1,
+          highwayOrTrain: document.getElementById('highwayOrTrain').checked,
+          magnitudeRichter: parseFloat(document.getElementById('magnitudeRichter').value) || 0,
+          collapsedBuildingsCount: parseInt(document.getElementById('collapsedBuildingsCount').value) || 0
+        };
+
+        const lat = document.getElementById('latitude').value;
+        const lon = document.getElementById('longitude').value;
+        if (lat && lon) {
+          payload.latitude = parseFloat(lat);
+          payload.longitude = parseFloat(lon);
+        }
+
+        try {
+          const result = await RapidResQ.api.reportIncident(payload);
+          RapidResQ.showToast(`🚨 Emergency ${result.id} successfully lodged with Priority Score ${result.priority.toFixed(1)}!`, 'success');
+          
+          if (result.priority >= 200 || result.severity === 'CRITICAL') {
+            RapidResQ.showToast('🚨 Triggered simulated escalation to National Emergency Service (999)!', 'warning');
+          }
+
+          setTimeout(() => window.location.href = '/dashboard.html', 1200);
+        } catch (err) {
+          const networkFailure = navigator.onLine === false || err instanceof TypeError;
+          if (networkFailure) {
+            try {
+              await RapidResQ.queueIncidentReport(payload);
+              RapidResQ.showToast('📴 Your report is saved on this device. It will be sent when the connection returns.', 'warning');
+              document.getElementById('incident-form').reset();
+              return;
+            } catch (queueErr) {
+              RapidResQ.showToast('Offline, and this browser could not store the report. Please try again when online.', 'error');
+              return;
+            }
+          }
+          RapidResQ.showToast(err.message || 'Failed to submit incident report.', 'error');
+        }
+      });
+
+      updateDynamicFields();
+      calculateSimulatedPriority();
+    });
+
+    function setLocation(loc) {
+      document.getElementById('location').value = loc;
+    }
+
+    // ------------------------------------------------------------------
+    // Voice reporting (browser speech recognition, Bangla + English)
+    // ------------------------------------------------------------------
+    let recognition = null;
+    let listening = false;
+    let baseText = '';
+
+    function toggleVoice() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const btn = document.getElementById('voice-btn');
+      const status = document.getElementById('voice-status');
+
+      if (!SpeechRecognition) {
+        status.textContent = 'This browser does not support speech input. Please use Chrome or Edge, or type the briefing.';
+        return;
+      }
+
+      if (listening) {
+        recognition.stop();
+        return;
+      }
+
+      recognition = new SpeechRecognition();
+      recognition.lang = document.getElementById('voice-language').value;
+      recognition.continuous = true;
+      recognition.interimResults = true;
+
+      const area = document.getElementById('description');
+      baseText = area.value.trim();
+
+      recognition.onstart = () => {
+        listening = true;
+        btn.textContent = '⏹️ Stop';
+        btn.classList.add('listening');
+        status.textContent = 'Listening… speak now (' + (recognition.lang === 'bn-BD' ? 'Bangla' : 'English') + ').';
+      };
+
+      recognition.onresult = (event) => {
+        let finalText = '';
+        let interimText = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const text = event.results[i][0].transcript;
+          if (event.results[i].isFinal) finalText += text + ' ';
+          else interimText += text;
+        }
+        if (finalText) {
+          baseText = (baseText ? baseText + ' ' : '') + finalText.trim();
+          area.value = baseText;
+        }
+        status.textContent = interimText ? 'Hearing: “' + interimText + '”' : 'Listening…';
+      };
+
+      recognition.onerror = (event) => {
+        listening = false;
+        btn.textContent = '🎤 Start speaking';
+        btn.classList.remove('listening');
+        if (event.error === 'not-allowed') {
+          status.textContent = 'Microphone access is blocked. Allow the microphone in the browser, then try again.';
+        } else if (event.error === 'no-speech') {
+          status.textContent = 'No speech heard. Tap the microphone and try again.';
+        } else {
+          status.textContent = 'Speech input stopped (' + event.error + '). You can type the briefing instead.';
+        }
+      };
+
+      recognition.onend = () => {
+        listening = false;
+        btn.textContent = '🎤 Start speaking';
+        btn.classList.remove('listening');
+        if (document.getElementById('description').value.trim()) {
+          status.textContent = 'Voice text added. Check it, then send the report.';
+        }
+      };
+
+      try {
+        recognition.start();
+      } catch (err) {
+        status.textContent = 'Could not start the microphone. Try again.';
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Location pin picker
+    // ------------------------------------------------------------------
+    let pickerMap = null;
+    let pickerMarker = null;
+
+    function setPin(lat, lon) {
+      document.getElementById('latitude').value = lat.toFixed(5);
+      document.getElementById('longitude').value = lon.toFixed(5);
+      document.getElementById('coord-label').textContent = 'Pinned at ' + lat.toFixed(5) + ', ' + lon.toFixed(5);
+      if (pickerMap) {
+        if (pickerMarker) pickerMap.removeLayer(pickerMarker);
+        pickerMarker = L.marker([lat, lon]).addTo(pickerMap);
+        pickerMap.setView([lat, lon], 15);
+      }
+    }
+
+    function openPicker() {
+      const el = document.getElementById('picker-map');
+      el.style.display = 'block';
+      if (!pickerMap) {
+        pickerMap = L.map('picker-map').setView([23.8103, 90.4125], 8);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(pickerMap);
+        pickerMap.on('click', (e) => setPin(e.latlng.lat, e.latlng.lng));
+      }
+      setTimeout(() => pickerMap.invalidateSize(), 100);
+      document.getElementById('coord-label').textContent = 'Tap the map to drop a pin on the incident spot.';
+    }
+
+    function useMyLocation() {
+      if (!navigator.geolocation) {
+        document.getElementById('coord-label').textContent = 'This browser cannot read your location. Tap the map instead.';
+        return;
+      }
+      document.getElementById('coord-label').textContent = 'Getting your location…';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => setPin(pos.coords.latitude, pos.coords.longitude),
+        () => { document.getElementById('coord-label').textContent = 'Location was not shared. Tap the map to drop a pin instead.'; },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+
+    // Keep the voice language label in sync when the user switches language
+    document.getElementById('voice-language').addEventListener('change', () => {
+      if (listening && recognition) { recognition.lang = document.getElementById('voice-language').value; }
+    });
+
+    function updateDynamicFields() {
+      const type = document.querySelector('input[name="disasterType"]:checked').value;
+      const header = document.getElementById('dynamic-fields-header');
+
+      document.querySelectorAll('.dynamic-group').forEach(el => el.style.display = 'none');
+
+      if (type === 'FIRE') {
+        document.getElementById('fields-fire').style.display = 'block';
+        header.innerHTML = '🔥 Fire Outbreak Specifics';
+      } else if (type === 'FLOOD') {
+        document.getElementById('fields-flood').style.display = 'block';
+        header.innerHTML = '🌊 Water Flood & Waterlogging Specifics';
+      } else if (type === 'ACCIDENT') {
+        document.getElementById('fields-accident').style.display = 'block';
+        header.innerHTML = '🚗 Transport Collision Specifics';
+      } else if (type === 'EARTHQUAKE') {
+        document.getElementById('fields-earthquake').style.display = 'block';
+        header.innerHTML = '🌋 Seismic & Structural Hazard Specifics';
+      }
+    }
+
+    function calculateSimulatedPriority() {
+      const type = document.querySelector('input[name="disasterType"]:checked').value;
+      const severity = document.getElementById('severity').value;
+      const injured = parseInt(document.getElementById('injuredCount').value) || 0;
+
+      let baseWeight = 20.0;
+      if (severity === 'CRITICAL') baseWeight = 100.0;
+      else if (severity === 'HIGH') baseWeight = 70.0;
+      else if (severity === 'MODERATE') baseWeight = 40.0;
+
+      let score = baseWeight + (injured * 15.0);
+
+      if (type === 'FIRE') {
+        const level = parseInt(document.getElementById('fireAlarmLevel').value) || 1;
+        const chem = document.getElementById('chemicalOrGasHazard').checked;
+        score += (level * 12.0) + (chem ? 35.0 : 0.0);
+      } else if (type === 'FLOOD') {
+        const depth = parseFloat(document.getElementById('waterLevelMeters').value) || 0;
+        const stranded = parseInt(document.getElementById('strandedPeopleCount').value) || 0;
+        score += (depth * 10.0) + (stranded * 3.0);
+      } else if (type === 'ACCIDENT') {
+        const vehicles = parseInt(document.getElementById('vehiclesInvolved').value) || 1;
+        const hw = document.getElementById('highwayOrTrain').checked;
+        score += (vehicles * 8.0) + (hw ? 25.0 : 0.0);
+      } else if (type === 'EARTHQUAKE') {
+        const mag = parseFloat(document.getElementById('magnitudeRichter').value) || 0;
+        const collapsed = parseInt(document.getElementById('collapsedBuildingsCount').value) || 0;
+        score += (mag * 14.0) + (collapsed * 28.0);
+      }
+
+      document.getElementById('simulated-score').innerText = score.toFixed(1);
+
+      const escBadge = document.getElementById('escalation-badge');
+      if (score >= 200 || severity === 'CRITICAL') {
+        escBadge.style.display = 'inline-block';
+        escBadge.className = 'badge badge-critical';
+        escBadge.innerText = '🚨 Will Trigger 999 Escalation';
+      } else {
+        escBadge.style.display = 'inline-block';
+        escBadge.className = 'badge badge-moderate';
+        escBadge.innerText = 'Standard Sector Triage';
+      }
+    }
+  </script>
+</body>
+</html>

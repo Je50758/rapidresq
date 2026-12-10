@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Missing Persons | RapidResQ</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div id="navbar-placeholder"></div>
+
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title"><span>🧭</span> Missing Persons</h1>
+        <p class="page-subtitle">A shared registry for family reunification. Public view hides reporter details and contact numbers.</p>
+      </div>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+        <button class="btn btn-primary btn-sm" onclick="scrollToReport()">＋ Report a missing person</button>
+        <a href="/missing-desk.html" id="desk-link" class="btn btn-outline btn-sm" style="display:none;">🛡️ Staff desk</a>
+      </div>
+    </div>
+
+    <div class="card" style="padding:0.85rem 1rem; display:flex; gap:0.75rem; flex-wrap:wrap; align-items:center;">
+      <input type="text" id="mp-search" class="form-control" placeholder="Search by name or place…" style="flex:1; min-width:200px; max-width:340px;">
+      <select id="mp-status" class="form-control form-select" style="max-width:190px;">
+        <option value="">All open cases</option>
+        <option value="MISSING">Missing</option>
+        <option value="SIGHTED">Sighted</option>
+        <option value="FOUND_SAFE">Found safe</option>
+      </select>
+      <button class="btn btn-outline btn-sm" onclick="applyFilters()">Search</button>
+      <span style="margin-left:auto; font-size:0.78rem; color:var(--text-muted);" id="mp-count"></span>
+    </div>
+
+    <div id="mp-grid" class="mp-grid" style="margin-top:1rem;">
+      <div class="card" style="padding:1rem; color:var(--text-muted);">Loading cases…</div>
+    </div>
+
+    <div style="display:flex; justify-content:center; gap:0.5rem; margin-top:1rem;">
+      <button class="btn btn-outline btn-sm" id="mp-prev" onclick="changePage(-1)">← Previous</button>
+      <span style="align-self:center; font-size:0.78rem; color:var(--text-muted);" id="mp-page"></span>
+      <button class="btn btn-outline btn-sm" id="mp-next" onclick="changePage(1)">Next →</button>
+    </div>
+
+    <div class="card" id="report-card" style="padding:1.5rem; margin-top:1.5rem;">
+      <h2 style="font-size:1.05rem; margin-bottom:0.25rem;">Report a missing person</h2>
+      <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
+        Share only what helps people recognise the person. Your name stays hidden from the public.
+      </p>
+      <div id="report-auth-note" style="display:none; font-size:0.85rem;">
+        Please <a href="/login.html?redirect=%2Fmissing-persons.html" style="color:#2563EB; font-weight:700;">sign in</a> to open a case.
+      </div>
+      <form id="report-form">
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="form-label" for="mp-name">Full name *</label>
+            <input class="form-control" id="mp-name" required maxlength="120">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="mp-age">Age (if known)</label>
+            <input class="form-control" id="mp-age" type="number" min="0" max="120">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="mp-gender">Gender *</label>
+            <select class="form-control form-select" id="mp-gender" required>
+              <option value="">Choose…</option>
+              <option value="FEMALE">Female</option>
+              <option value="MALE">Male</option>
+              <option value="OTHER">Other</option>
+              <option value="UNKNOWN">Unknown</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="mp-lastseen">Last seen date</label>
+            <input class="form-control" id="mp-lastseen" type="date">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="mp-location">Last seen place *</label>
+          <input class="form-control" id="mp-location" required maxlength="255" placeholder="Area, road, landmark">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="mp-description">What were they wearing? Any details?</label>
+          <textarea class="form-control" id="mp-description" rows="3" maxlength="1000"></textarea>
+        </div>
+        <button class="btn btn-primary" type="submit" id="mp-submit">Open missing-person case</button>
+      </form>
+    </div>
+
+    <div class="modal-backdrop" id="case-modal" hidden>
+      <div class="modal-dialog" style="max-width:640px; max-height:90vh; overflow:auto;">
+        <div class="modal-header">
+          <span class="modal-title" id="case-modal-title">Case</span>
+          <button class="modal-close" onclick="closeCase()" aria-label="Close">×</button>
+        </div>
+        <div class="modal-body" id="case-modal-body"></div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    let page = 0, size = 12, totalPages = 0, currentCase = null;
+    const statusOrder = { MISSING: 'badge-critical', SIGHTED: 'badge-moderate', FOUND_SAFE: 'badge-status-verified' };
+    const label = s => s.replace(/_/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase());
+
+    document.addEventListener('DOMContentLoaded', () => {
+      RapidResQ.renderNavbar('missing-persons');
+      if (RapidResQ.hasRole('ADMIN') || RapidResQ.hasRole('RESPONSE_TEAM')) {
+        document.getElementById('desk-link').style.display = 'inline-flex';
+      }
+      const signedIn = RapidResQ.isAuthenticated();
+      document.getElementById('report-form').style.display = signedIn ? 'block' : 'none';
+      document.getElementById('report-auth-note').style.display = signedIn ? 'none' : 'block';
+      document.getElementById('report-form').addEventListener('submit', submitReport);
+      document.getElementById('mp-search').addEventListener('keydown', e => { if (e.key === 'Enter') applyFilters(); });
+      load();
+    });
+
+    function applyFilters() { page = 0; load(); }
+    function changePage(delta) {
+      const next = page + delta;
+      if (next < 0 || (totalPages && next >= totalPages)) return;
+      page = next; load();
+    }
+
+    async function load() {
+      const grid = document.getElementById('mp-grid');
+      try {
+        const res = await RapidResQ.api.getMissingPersons({
+          page, size,
+          status: document.getElementById('mp-status').value,
+          q: document.getElementById('mp-search').value.trim()
+        });
+        totalPages = res.totalPages;
+        document.getElementById('mp-count').textContent = res.totalItems + ' case' + (res.totalItems === 1 ? '' : 's');
+        document.getElementById('mp-page').textContent = 'Page ' + (res.page + 1) + ' of ' + Math.max(res.totalPages, 1);
+        document.getElementById('mp-prev').disabled = !res.hasPrevious;
+        document.getElementById('mp-next').disabled = !res.hasNext;
+
+        if (!res.items.length) {
+          grid.innerHTML = '<div class="card" style="padding:1.25rem; color:var(--text-muted);">No cases match this search.</div>';
+          return;
+        }
+        grid.innerHTML = res.items.map(c => `
+          <div class="card mp-card" onclick="openCase('${c.id}')">
+            <div class="mp-avatar">${(c.fullName || '?').charAt(0).toUpperCase()}</div>
+            <div style="flex:1; min-width:0;">
+              <div style="display:flex; justify-content:space-between; gap:0.5rem; align-items:flex-start;">
+                <strong style="font-size:0.92rem;">${c.fullName}</strong>
+                <span class="badge ${statusOrder[c.status] || 'badge-moderate'}">${label(c.status)}</span>
+              </div>
+              <div style="font-size:0.74rem; color:var(--text-muted); margin-top:2px;">
+                ${c.age != null ? c.age + ' yrs · ' : ''}${label(c.gender || 'Unknown')}
+              </div>
+              <div style="font-size:0.76rem; margin-top:5px;">📍 ${c.lastSeenLocation}</div>
+              <div style="font-size:0.7rem; color:var(--text-muted); margin-top:2px;">
+                ${c.lastSeenAt ? 'Last seen ' + c.lastSeenAt : 'Reported ' + (c.createdAt || '')}
+              </div>
+              <div style="font-size:0.72rem; color:#2563EB; margin-top:6px; font-weight:700;">View details →</div>
+            </div>
+          </div>`).join('');
+      } catch (err) {
+        grid.innerHTML = '<div class="card" style="padding:1rem; color:#EF4444;">Could not load the registry: ' + (err.message || 'error') + '</div>';
+      }
+    }
+
+    async function submitReport(e) {
+      e.preventDefault();
+      const btn = document.getElementById('mp-submit');
+      btn.disabled = true;
+      const age = document.getElementById('mp-age').value;
+      const seen = document.getElementById('mp-lastseen').value;
+      const payload = {
+        fullName: document.getElementById('mp-name').value.trim(),
+        gender: document.getElementById('mp-gender').value,
+        lastSeenLocation: document.getElementById('mp-location').value.trim(),
+        description: document.getElementById('mp-description').value.trim()
+      };
+      if (age) payload.age = parseInt(age);
+      if (seen) payload.lastSeenAt = seen;
+      try {
+        const res = await RapidResQ.api.reportMissingPerson(payload);
+        RapidResQ.showToast('Case ' + res.id + ' opened.', 'success');
+        document.getElementById('report-form').reset();
+        load();
+      } catch (err) {
+        RapidResQ.showToast(err.message || 'Could not open the case.', 'error');
+      } finally { btn.disabled = false; }
+    }
+
+    async function openCase(id) {
+      const modal = document.getElementById('case-modal');
+      const body = document.getElementById('case-modal-body');
+      body.innerHTML = '<span style="color:var(--text-muted);">Loading…</span>';
+      modal.hidden = false;
+      try {
+        const [c, sightings] = await Promise.all([
+          RapidResQ.api.getMissingPerson(id),
+          RapidResQ.api.getVerifiedSightings(id)
+        ]);
+        currentCase = c;
+        document.getElementById('case-modal-title').textContent = c.id + ' · ' + c.fullName;
+        const signedIn = RapidResQ.isAuthenticated();
+        body.innerHTML = `
+          <div style="display:flex; gap:0.5rem; align-items:center; margin-bottom:0.75rem;">
+            <span class="badge ${statusOrder[c.status] || 'badge-moderate'}">${label(c.status)}</span>
+            <span style="font-size:0.75rem; color:var(--text-muted);">Case ${c.id}</span>
+          </div>
+          <div style="font-size:0.85rem; line-height:1.6;">
+            <div><strong>Age / gender:</strong> ${c.age != null ? c.age : 'Unknown'} / ${label(c.gender || 'Unknown')}</div>
+            <div><strong>Last seen:</strong> ${c.lastSeenLocation}${c.lastSeenAt ? ' on ' + c.lastSeenAt : ''}</div>
+            ${c.description ? `<div style="margin-top:4px;"><strong>Details:</strong> ${c.description}</div>` : ''}
+            ${c.resolutionNote ? `<div style="margin-top:4px; color:#059669;"><strong>Update:</strong> ${c.resolutionNote}</div>` : ''}
+          </div>
+
+          <h3 style="font-size:0.9rem; margin:1rem 0 0.4rem;">Verified sightings (${sightings.length})</h3>
+          ${sightings.length ? sightings.map(s => `
+            <div class="mp-sighting"><strong>${s.location}</strong>
+              <div>${s.description || ''}</div>
+              <div style="font-size:0.7rem; color:var(--text-muted);">${s.seenAt ? 'Seen ' + s.seenAt : ''} · checked by staff</div>
+            </div>`).join('') : '<div style="font-size:0.78rem; color:var(--text-muted);">No verified sightings yet.</div>'}
+
+          ${signedIn ? `
+            <hr style="border:0; border-top:1px solid var(--border-light); margin:1rem 0;">
+            <h3 style="font-size:0.9rem; margin-bottom:0.4rem;">Did you see this person?</h3>
+            <form onsubmit="submitSighting(event)" style="display:flex; flex-direction:column; gap:0.45rem;">
+              <input class="form-control" id="sight-location" placeholder="Where did you see them? *" required maxlength="255">
+              <input class="form-control" id="sight-description" placeholder="Clothing, direction, time…" maxlength="500">
+              <button class="btn btn-outline btn-sm" type="submit">Send sighting for checks</button>
+            </form>
+
+            <h3 style="font-size:0.9rem; margin:1rem 0 0.4rem;">Family reunification claim</h3>
+            <p style="font-size:0.72rem; color:var(--text-muted);">Your phone number stays private. Staff review the claim, then contact both sides.</p>
+            <form onsubmit="submitClaim(event)" style="display:flex; flex-direction:column; gap:0.45rem;">
+              <input class="form-control" id="claim-relationship" placeholder="Your relationship, e.g. aunt *" required maxlength="120">
+              <input class="form-control" id="claim-phone" placeholder="Contact phone *" required maxlength="40">
+              <input class="form-control" id="claim-message" placeholder="Anything that proves the link (optional)" maxlength="500">
+              <button class="btn btn-primary btn-sm" type="submit">Send claim to staff</button>
+            </form>
+          ` : `<div style="margin-top:1rem; font-size:0.8rem;">
+              <a href="/login.html?redirect=%2Fmissing-persons.html" style="color:#2563EB; font-weight:700;">Sign in</a>
+              to report a sighting or a family link.</div>`}
+        `;
+      } catch (err) {
+        body.innerHTML = '<span style="color:#EF4444;">Could not load this case: ' + (err.message || 'error') + '</span>';
+      }
+    }
+
+    function closeCase() {
+      document.getElementById('case-modal').hidden = true;
+      currentCase = null;
+    }
+
+    async function submitSighting(e) {
+      e.preventDefault();
+      if (!currentCase) return;
+      try {
+        await RapidResQ.api.addSighting(currentCase.id, {
+          location: document.getElementById('sight-location').value.trim(),
+          description: document.getElementById('sight-description').value.trim()
+        });
+        RapidResQ.showToast('Sighting sent. Staff will check it.', 'success');
+        openCase(currentCase.id);
+        load();
+      } catch (err) { RapidResQ.showToast(err.message || 'Could not send the sighting.', 'error'); }
+    }
+
+    async function submitClaim(e) {
+      e.preventDefault();
+      if (!currentCase) return;
+      try {
+        await RapidResQ.api.addClaim(currentCase.id, {
+          relationship: document.getElementById('claim-relationship').value.trim(),
+          contactPhone: document.getElementById('claim-phone').value.trim(),
+          message: document.getElementById('claim-message').value.trim()
+        });
+        RapidResQ.showToast('Claim sent. Staff will contact you.', 'success');
+        e.target.reset();
+      } catch (err) { RapidResQ.showToast(err.message || 'Could not send the claim.', 'error'); }
+    }
+
+    function scrollToReport() {
+      document.getElementById('report-card').scrollIntoView({ behavior: 'smooth' });
+    }
+  </script>
+</body>
+</html>

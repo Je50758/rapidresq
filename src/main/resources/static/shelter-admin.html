@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shelter Desk | RapidResQ</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div id="navbar-placeholder"></div>
+
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title"><span>🏥</span> Shelter Desk</h1>
+        <p class="page-subtitle">Add a shelter or hospital, correct its details, or take it out of the public list.</p>
+      </div>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+        <button class="btn btn-primary btn-sm" onclick="startCreate()">+ Add facility</button>
+        <button class="btn btn-outline btn-sm" onclick="load()">Refresh</button>
+      </div>
+    </div>
+
+    <div class="card" id="editor-card" style="padding:1rem;" hidden>
+      <h3 style="margin:0 0 0.75rem; font-size:1rem;" id="editor-title">Add facility</h3>
+      <div class="shelter-form-grid">
+        <label>Name
+          <input class="form-control" id="f-name" maxlength="120">
+        </label>
+        <label>Type
+          <select class="form-control form-select" id="f-type">
+            <option value="SHELTER">🏠 Cyclone/Flood Shelter</option>
+            <option value="HOSPITAL">🏥 Hospital</option>
+            <option value="SCHOOL">🏫 School Building</option>
+            <option value="MOSQUE">🕌 Mosque / Prayer Hall</option>
+            <option value="COMMUNITY_CENTER">🏘️ Community Center</option>
+            <option value="OPEN_FIELD">🏞️ Open Elevated Field</option>
+          </select>
+        </label>
+        <label class="wide">Address
+          <input class="form-control" id="f-address" maxlength="255">
+        </label>
+        <label>Latitude
+          <input class="form-control" id="f-lat" type="number" step="0.0001" min="-90" max="90" placeholder="23.7806">
+        </label>
+        <label>Longitude
+          <input class="form-control" id="f-lon" type="number" step="0.0001" min="-180" max="180" placeholder="90.4055">
+        </label>
+        <label>Capacity (people)
+          <input class="form-control" id="f-capacity" type="number" min="0" max="1000000" value="0">
+        </label>
+        <label>Contact number
+          <input class="form-control" id="f-contact" maxlength="30" placeholder="+8801…">
+        </label>
+      </div>
+      <div class="shelter-form-checks">
+        <label><input type="checkbox" id="f-water"> Water supply</label>
+        <label><input type="checkbox" id="f-medical"> Medical point</label>
+        <label><input type="checkbox" id="f-active" checked> Active and public</label>
+      </div>
+      <div class="shelter-status" id="editor-status"></div>
+      <div style="display:flex; gap:0.5rem; margin-top:0.75rem;">
+        <button class="btn btn-primary btn-sm" id="save-btn" onclick="save()">Save facility</button>
+        <button class="btn btn-outline btn-sm" onclick="closeEditor()">Cancel</button>
+      </div>
+    </div>
+
+    <div class="card" style="padding:0; margin-top:1rem; overflow:hidden;">
+      <div class="shelter-status" id="list-status" style="padding:0.8rem 1rem;">Loading facilities…</div>
+      <div id="facility-list"></div>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    let editingId = null;
+    let facilities = [];
+
+    document.addEventListener('DOMContentLoaded', () => {
+      RapidResQ.renderNavbar('shelter-admin');
+      if (!RapidResQ.requireAdmin()) return;
+      load();
+    });
+
+    async function load() {
+      const box = document.getElementById('facility-list');
+      const status = document.getElementById('list-status');
+      try {
+        const list = await RapidResQ.api.getAllSafeLocations();
+        facilities = list;
+        status.textContent = `${list.length} facilities · ${list.filter(f => f.active).length} active`;
+        box.innerHTML = list.map((f, i) => rowHtml(f, i)).join('') ||
+          '<div style="padding:1rem; color:var(--text-muted);">No facilities yet.</div>';
+      } catch (err) {
+        status.textContent = 'Could not load facilities.';
+        box.innerHTML = `<div style="padding:1rem; color:#EF4444;">${escapeHtml(err.message || 'Error')}</div>`;
+      }
+    }
+
+    function rowHtml(f, index) {
+      return `
+        <div class="shelter-row">
+          <div class="shelter-row-main">
+            <div class="shelter-card-title">${escapeHtml(f.name)}
+              <span class="badge ${f.active ? 'badge-status-resolved' : 'badge-critical'}" style="margin-left:6px;">
+                ${f.active ? 'ACTIVE' : 'HIDDEN'}
+              </span>
+            </div>
+            <div class="shelter-card-type">${escapeHtml(f.typeLabel || f.type)} · ${escapeHtml(f.address || '')}</div>
+            <div class="shelter-facts">
+              <span>👥 ${f.capacityPersons.toLocaleString()}</span>
+              <span>📍 ${f.latitude}, ${f.longitude}</span>
+              ${f.hasWaterSupply ? '<span class="shelter-chip">💧 Water</span>' : ''}
+              ${f.hasMedicalPoint ? '<span class="shelter-chip">🩺 Medical</span>' : ''}
+              ${f.contactNumber ? `<span>📞 ${escapeHtml(f.contactNumber)}</span>` : ''}
+            </div>
+          </div>
+          <div class="shelter-row-actions">
+            <button class="btn btn-outline btn-sm" onclick="startEdit(${index})">Edit</button>
+            <button class="btn btn-outline btn-sm" style="color:${f.active ? '#EF4444' : '#10B981'}; border-color:${f.active ? '#EF4444' : '#10B981'};"
+                    onclick="toggleActive('${f.locationId}', ${!f.active})">
+              ${f.active ? 'Hide' : 'Publish'}
+            </button>
+          </div>
+        </div>`;
+    }
+
+    function startCreate() {
+      editingId = null;
+      document.getElementById('editor-title').textContent = 'Add facility';
+      ['f-name', 'f-address', 'f-contact'].forEach(id => document.getElementById(id).value = '');
+      document.getElementById('f-type').value = 'SHELTER';
+      document.getElementById('f-lat').value = '';
+      document.getElementById('f-lon').value = '';
+      document.getElementById('f-capacity').value = '0';
+      document.getElementById('f-water').checked = false;
+      document.getElementById('f-medical').checked = false;
+      document.getElementById('f-active').checked = true;
+      document.getElementById('editor-status').textContent = '';
+      openEditor();
+    }
+
+    function startEdit(index) {
+      const f = facilities[index];
+      if (!f) return;
+      editingId = f.locationId;
+      document.getElementById('editor-title').textContent = `Edit ${f.locationId}`;
+      document.getElementById('f-name').value = f.name || '';
+      document.getElementById('f-type').value = f.type || 'SHELTER';
+      document.getElementById('f-address').value = f.address || '';
+      document.getElementById('f-lat').value = f.latitude;
+      document.getElementById('f-lon').value = f.longitude;
+      document.getElementById('f-capacity').value = f.capacityPersons;
+      document.getElementById('f-contact').value = f.contactNumber || '';
+      document.getElementById('f-water').checked = !!f.hasWaterSupply;
+      document.getElementById('f-medical').checked = !!f.hasMedicalPoint;
+      document.getElementById('f-active').checked = !!f.active;
+      document.getElementById('editor-status').textContent = '';
+      openEditor();
+      document.getElementById('editor-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function openEditor() {
+      document.getElementById('editor-card').hidden = false;
+    }
+
+    function closeEditor() {
+      document.getElementById('editor-card').hidden = true;
+      editingId = null;
+    }
+
+    async function save() {
+      const status = document.getElementById('editor-status');
+      const payload = {
+        name: document.getElementById('f-name').value.trim(),
+        type: document.getElementById('f-type').value,
+        address: document.getElementById('f-address').value.trim(),
+        latitude: Number(document.getElementById('f-lat').value),
+        longitude: Number(document.getElementById('f-lon').value),
+        capacityPersons: Number(document.getElementById('f-capacity').value || 0),
+        contactNumber: document.getElementById('f-contact').value.trim(),
+        hasWaterSupply: document.getElementById('f-water').checked,
+        hasMedicalPoint: document.getElementById('f-medical').checked,
+        active: document.getElementById('f-active').checked
+      };
+      if (!payload.name || !payload.address) {
+        status.textContent = 'Name and address are required.';
+        return;
+      }
+      if (document.getElementById('f-lat').value === '' || document.getElementById('f-lon').value === '') {
+        status.textContent = 'Latitude and longitude are required.';
+        return;
+      }
+      status.textContent = 'Saving…';
+      try {
+        if (editingId) {
+          await RapidResQ.api.updateSafeLocation(editingId, payload);
+          RapidResQ.showToast('Facility updated.', 'success');
+        } else {
+          const created = await RapidResQ.api.createSafeLocation(payload);
+          RapidResQ.showToast(`Facility ${created.locationId} added.`, 'success');
+        }
+        closeEditor();
+        load();
+      } catch (err) {
+        status.textContent = err.message || 'Could not save the facility.';
+      }
+    }
+
+    async function toggleActive(id, active) {
+      try {
+        await RapidResQ.api.setSafeLocationActive(id, active);
+        RapidResQ.showToast(active ? 'Facility is public again.' : 'Facility is hidden from the public list.', 'success');
+        load();
+      } catch (err) {
+        RapidResQ.showToast(err.message || 'Could not change the facility.', 'warning');
+      }
+    }
+
+    function escapeHtml(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+  </script>
+</body>
+</html>

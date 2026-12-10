@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Analytics | RapidResQ</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div id="navbar-placeholder"></div>
+
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title"><span>📈</span> Analytics</h1>
+        <p class="page-subtitle">Daily timelines, breakdowns and an operations snapshot. Counts come from live records, not estimates.</p>
+      </div>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
+        <select class="form-control form-select" id="window" style="max-width:140px;" onchange="load()">
+          <option value="7">Last 7 days</option>
+          <option value="14" selected>Last 14 days</option>
+          <option value="30">Last 30 days</option>
+        </select>
+        <button class="btn btn-outline btn-sm" onclick="load()">Refresh</button>
+      </div>
+    </div>
+
+    <div class="grid-4" style="margin-bottom:1rem;">
+      <div class="kpi-card kpi-blue">
+        <div><div class="kpi-label">Total Incidents</div><div class="kpi-value" id="kpi-total">-</div><div class="kpi-subtext" id="kpi-active">-</div></div>
+        <div class="kpi-icon">🚨</div>
+      </div>
+      <div class="kpi-card kpi-emerald">
+        <div><div class="kpi-label">Resolved</div><div class="kpi-value" id="kpi-resolved">-</div><div class="kpi-subtext">closed cases</div></div>
+        <div class="kpi-icon">✅</div>
+      </div>
+      <div class="kpi-card kpi-amber">
+        <div><div class="kpi-label">Avg Response</div><div class="kpi-value" id="kpi-response">-</div><div class="kpi-subtext">minutes to close</div></div>
+        <div class="kpi-icon">⏱️</div>
+      </div>
+      <div class="kpi-card kpi-red">
+        <div><div class="kpi-label">Low Stock</div><div class="kpi-value" id="kpi-low">-</div><div class="kpi-subtext" id="kpi-distributed">-</div></div>
+        <div class="kpi-icon">📦</div>
+      </div>
+    </div>
+
+    <div class="card" style="padding:1rem;">
+      <div class="analytics-head">
+        <div>
+          <div class="analytics-title">Incidents per day</div>
+          <div class="analytics-sub" id="incident-window">Reported and resolved</div>
+        </div>
+        <div class="analytics-legend">
+          <span><i style="background:#60A5FA;"></i> Reported</span>
+          <span><i style="background:#34D399;"></i> Resolved</span>
+        </div>
+      </div>
+      <div id="incident-chart" class="analytics-chart" role="img" aria-label="Incidents reported and resolved per day"></div>
+    </div>
+
+    <div class="card" style="padding:1rem; margin-top:1rem;">
+      <div class="analytics-head">
+        <div>
+          <div class="analytics-title">SOS requests per day</div>
+          <div class="analytics-sub">Created and closed</div>
+        </div>
+        <div class="analytics-legend">
+          <span><i style="background:#F87171;"></i> Created</span>
+          <span><i style="background:#FBBF24;"></i> Resolved</span>
+        </div>
+      </div>
+      <div id="sos-chart" class="analytics-chart" role="img" aria-label="SOS requests created and resolved per day"></div>
+    </div>
+
+    <div class="analytics-grid" style="margin-top:1rem;">
+      <div class="card" style="padding:1rem;"><div class="analytics-title">Incidents by type</div><div id="by-type" class="analytics-bars"></div></div>
+      <div class="card" style="padding:1rem;"><div class="analytics-title">Incidents by severity</div><div id="by-severity" class="analytics-bars"></div></div>
+      <div class="card" style="padding:1rem;"><div class="analytics-title">Incidents by status</div><div id="by-status" class="analytics-bars"></div></div>
+      <div class="card" style="padding:1rem;"><div class="analytics-title">SOS by category</div><div id="sos-category" class="analytics-bars"></div></div>
+      <div class="card" style="padding:1rem;"><div class="analytics-title">Missing persons by status</div><div id="missing-status" class="analytics-bars"></div></div>
+      <div class="card" style="padding:1rem;">
+        <div class="analytics-title">Operations snapshot</div>
+        <div id="snapshot" class="analytics-snapshot"></div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      RapidResQ.renderNavbar('analytics');
+      if (!RapidResQ.requireAuth()) return;
+      if (!RapidResQ.hasRole('ADMIN') && !RapidResQ.hasRole('RESPONSE_TEAM')) {
+        document.getElementById('incident-chart').innerHTML =
+          '<div class="inventory-muted">This page is for administrators and response teams.</div>';
+        return;
+      }
+      load();
+      setInterval(load, 60000);
+    });
+
+    let refreshTimer = null;
+
+    async function load() {
+      clearTimeout(refreshTimer);
+      const days = parseInt(document.getElementById('window').value, 10) || 14;
+      try {
+        const data = await RapidResQ.api.getInsights(days);
+        renderKpis(data);
+        groupedChart(document.getElementById('incident-chart'), data.incidentTimeline,
+          [{ key: 'reported', label: 'Reported', color: '#60A5FA' },
+           { key: 'resolved', label: 'Resolved', color: '#34D399' }]);
+        groupedChart(document.getElementById('sos-chart'), data.sosTimeline,
+          [{ key: 'created', label: 'Created', color: '#F87171' },
+           { key: 'resolved', label: 'Resolved', color: '#FBBF24' }]);
+        document.getElementById('incident-window').textContent = `Reported and resolved · last ${days} days`;
+
+        breakdown('by-type', data.incidents.byType);
+        breakdown('by-severity', data.incidents.bySeverity);
+        breakdown('by-status', data.incidents.byStatus);
+        breakdown('sos-category', data.sos.byCategory);
+        breakdown('missing-status', data.missingPersons.byStatus);
+        renderSnapshot(data);
+      } catch (err) {
+        document.getElementById('incident-chart').innerHTML =
+          `<div class="inventory-muted">Could not load analytics: ${escapeHtml(err.message || 'error')}</div>`;
+      }
+    }
+
+    function renderKpis(data) {
+      const inc = data.incidents;
+      document.getElementById('kpi-total').textContent = inc.total;
+      document.getElementById('kpi-active').textContent = `${inc.active} active now`;
+      document.getElementById('kpi-resolved').textContent = inc.resolved;
+      document.getElementById('kpi-response').textContent = `${inc.averageResponseMinutes}m`;
+      document.getElementById('kpi-low').textContent = data.inventory.lowStock;
+      document.getElementById('kpi-distributed').textContent =
+        `${Number(data.inventory.distributedUnits).toLocaleString()} units distributed`;
+    }
+
+    function renderSnapshot(data) {
+      const rows = [
+        ['Warehouses', `${data.inventory.activeWarehouses} active of ${data.inventory.warehouses}`],
+        ['Stock lines', data.inventory.stockLines],
+        ['Units in store', Number(data.inventory.totalUnits).toLocaleString()],
+        ['Teams available', `${data.teams.available} of ${data.teams.total}`],
+        ['Open SOS', data.sos.open],
+        ['Missing cases open', (data.missingPersons.byStatus.MISSING || 0) + (data.missingPersons.byStatus.SIGHTED || 0)],
+        ['Generated', RapidResQ.formatDate(data.generatedAt)]
+      ];
+      document.getElementById('snapshot').innerHTML = rows.map(([k, v]) =>
+        `<div class="analytics-snapshot-row"><span>${escapeHtml(k)}</span><strong>${escapeHtml(v)}</strong></div>`).join('');
+    }
+
+    function breakdown(id, map) {
+      const box = document.getElementById(id);
+      if (!box) return;
+      const entries = Object.entries(map || {}).sort((a, b) => b[1] - a[1]);
+      const max = Math.max(1, ...entries.map(e => e[1]));
+      const total = entries.reduce((sum, e) => sum + e[1], 0);
+      if (!entries.length || total === 0) {
+        box.innerHTML = '<div class="inventory-muted">No records yet.</div>';
+        return;
+      }
+      box.innerHTML = entries.map(([key, value]) => `
+        <div class="analytics-bar-row">
+          <div class="analytics-bar-label"><span>${escapeHtml(label(key))}</span><strong>${value}</strong></div>
+          <div class="analytics-bar-track"><div class="analytics-bar-fill" style="width:${Math.round(value / max * 100)}%"></div></div>
+        </div>`).join('');
+    }
+
+    function groupedChart(box, points, series) {
+      if (!box) return;
+      if (!points || !points.length) {
+        box.innerHTML = '<div class="inventory-muted">No daily data yet.</div>';
+        return;
+      }
+      const width = 760, height = 240;
+      const pad = { top: 18, right: 12, bottom: 34, left: 38 };
+      const plotW = width - pad.left - pad.right;
+      const plotH = height - pad.top - pad.bottom;
+      const max = Math.max(1, ...points.flatMap(p => series.map(s => Number(p[s.key] || 0))));
+      const groupW = plotW / points.length;
+      const barW = Math.max(3, Math.min(18, groupW / (series.length + 1)));
+
+      const grid = [0, 0.25, 0.5, 0.75, 1].map(f => {
+        const y = pad.top + plotH - plotH * f;
+        const value = Math.round(max * f);
+        return `<line x1="${pad.left}" y1="${y}" x2="${width - pad.right}" y2="${y}" stroke="rgba(148,163,184,0.25)" stroke-width="1"/>` +
+          `<text x="${pad.left - 6}" y="${y + 4}" text-anchor="end" font-size="10" fill="currentColor" opacity="0.65">${value}</text>`;
+      }).join('');
+
+      const labelEvery = Math.ceil(points.length / 7);
+      const bars = points.map((p, i) => {
+        const groupX = pad.left + i * groupW + groupW / 2;
+        const label = i % labelEvery === 0 || i === points.length - 1 ? shortDate(p.date) : '';
+        let out = label ? `<text x="${groupX}" y="${height - 12}" text-anchor="middle" font-size="10" fill="currentColor" opacity="0.7">${label}</text>` : '';
+        series.forEach((s, si) => {
+          const value = Number(p[s.key] || 0);
+          const barH = value === 0 ? 0 : Math.max(2, plotH * value / max);
+          const x = groupX - (series.length * barW) / 2 + si * barW;
+          out += `<rect x="${x}" y="${pad.top + plotH - barH}" width="${barW - 2}" height="${barH}" rx="2" fill="${s.color}">` +
+            `<title>${escapeHtml(p.date)} · ${s.label}: ${value}</title></rect>`;
+        });
+        return out;
+      }).join('');
+
+      box.innerHTML = `<svg viewBox="0 0 ${width} ${height}" class="analytics-svg" role="img" aria-label="Daily chart">${grid}${bars}</svg>`;
+    }
+
+    function shortDate(iso) {
+      const d = new Date(iso + 'T00:00:00');
+      if (isNaN(d.getTime())) return iso;
+      return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+    }
+
+    function label(key) {
+      return String(key).replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+    }
+
+    function escapeHtml(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+  </script>
+</body>
+</html>

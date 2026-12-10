@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SOS Queue | RapidResQ</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div id="navbar-placeholder"></div>
+
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title"><span>🆘</span> SOS Queue</h1>
+        <p class="page-subtitle">Review citizen SOS requests, assign a unit, and close the loop. Every move is recorded.</p>
+      </div>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+        <button class="btn btn-outline btn-sm" onclick="load()">Refresh</button>
+        <button class="btn btn-outline btn-sm" id="history-toggle" onclick="toggleHistory()">Show closed</button>
+      </div>
+    </div>
+
+    <div class="card" id="sos-stats" style="padding:0.85rem 1rem; display:flex; gap:1.5rem; flex-wrap:wrap; font-size:0.82rem;">
+      <span>Open: <strong id="stat-open">0</strong></span>
+      <span>Assigned: <strong id="stat-assigned">0</strong></span>
+      <span>Resolved today: <strong id="stat-resolved">0</strong></span>
+    </div>
+
+    <div id="sos-queue" style="margin-top:1rem; display:grid; gap:0.85rem;">
+      <div class="card" style="padding:1rem; color:var(--text-muted);">Loading SOS requests…</div>
+    </div>
+
+    <div id="team-catalogue" style="display:none;"></div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    let showHistory = false;
+    let teams = [];
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      RapidResQ.renderNavbar('sos-console');
+      if (!RapidResQ.requireAuth()) return;
+      if (!RapidResQ.hasRole('ADMIN') && !RapidResQ.hasRole('RESPONSE_TEAM')) {
+        document.getElementById('sos-queue').innerHTML =
+          '<div class="card" style="padding:1rem;">This page is for administrators and response teams only.</div>';
+        return;
+      }
+      try { teams = await RapidResQ.api.getTeams(); } catch (e) { teams = []; }
+      load();
+      setInterval(load, 20000);
+    });
+
+    async function load() {
+      const box = document.getElementById('sos-queue');
+      try {
+        const list = showHistory ? await RapidResQ.api.getAllSos() : await RapidResQ.api.getActiveSos();
+        document.getElementById('stat-open').textContent = list.filter(s => s.open).length;
+        document.getElementById('stat-assigned').textContent =
+          list.filter(s => s.status === 'ASSIGNED' || s.status === 'ACKNOWLEDGED').length;
+        document.getElementById('stat-resolved').textContent = list.filter(s => s.status === 'RESOLVED').length;
+
+        if (!list.length) {
+          box.innerHTML = '<div class="card" style="padding:1.25rem; color:var(--text-muted);">No SOS requests in this view.</div>';
+          return;
+        }
+        box.innerHTML = list.map(cardHtml).join('');
+      } catch (err) {
+        box.innerHTML = '<div class="card" style="padding:1.25rem; color:#EF4444;">Could not load SOS requests: ' + (err.message || 'error') + '</div>';
+      }
+    }
+
+    function toggleHistory() {
+      showHistory = !showHistory;
+      document.getElementById('history-toggle').textContent = showHistory ? 'Show open only' : 'Show closed';
+      load();
+    }
+
+    function badgeClass(status) {
+      if (status === 'RESOLVED') return 'badge-status-resolved';
+      if (status === 'REJECTED' || status === 'CANCELLED') return 'badge-critical';
+      if (status === 'VERIFIED' || status === 'ASSIGNED' || status === 'ACKNOWLEDGED' || status === 'IN_PROGRESS') return 'badge-status-verified';
+      return 'badge-moderate';
+    }
+
+    function cardHtml(s) {
+      const teamOptions = teams.map(t =>
+        `<option value="${t.id}">${t.name}${t.status ? ' · ' + t.status : ''}</option>`).join('');
+      return `
+        <div class="card" style="padding:1rem;">
+          <div style="display:flex; justify-content:space-between; gap:0.75rem; flex-wrap:wrap;">
+            <div>
+              <div style="font-weight:800; font-size:0.95rem;">
+                ${s.categoryIcon || '⚠️'} ${s.id} — ${s.categoryLabel || s.category}
+              </div>
+              <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">
+                ${s.username} · ${s.location} · ${s.affectedPeople} affected · ${s.createdAt}
+              </div>
+              ${s.description ? `<div style="font-size:0.8rem; margin-top:4px;">“${s.description}”</div>` : ''}
+              ${s.statusNote ? `<div style="font-size:0.75rem; color:var(--text-muted); margin-top:4px;">Note: ${s.statusNote}</div>` : ''}
+              ${s.assignedTeamName ? `<div style="font-size:0.75rem; color:#2563EB; margin-top:4px;">Unit: ${s.assignedTeamName}</div>` : ''}
+            </div>
+            <span class="badge ${badgeClass(s.status)}" style="align-self:flex-start;">${s.status.replace(/_/g, ' ')}</span>
+          </div>
+
+          <div style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-top:0.75rem; align-items:center;">
+            ${s.status === 'SUBMITTED' ? `<button class="btn btn-outline btn-sm" onclick="setStatus('${s.id}','UNDER_REVIEW')">Start review</button>` : ''}
+            ${s.status === 'SUBMITTED' || s.status === 'UNDER_REVIEW' ? `<button class="btn btn-primary btn-sm" onclick="setStatus('${s.id}','VERIFIED')">Verify</button>` : ''}
+            ${s.status === 'VERIFIED' ? `
+              <select id="team-${s.id}" class="form-control form-select" style="max-width:240px; font-size:0.75rem; padding:0.35rem;">
+                <option value="">Choose a response unit…</option>${teamOptions}
+              </select>
+              <button class="btn btn-primary btn-sm" onclick="assign('${s.id}')">Assign unit</button>` : ''}
+            ${s.status === 'ASSIGNED' ? `<button class="btn btn-outline btn-sm" onclick="setStatus('${s.id}','ACKNOWLEDGED')">Acknowledge</button>` : ''}
+            ${s.status === 'ASSIGNED' || s.status === 'ACKNOWLEDGED' ? `<button class="btn btn-primary btn-sm" onclick="setStatus('${s.id}','IN_PROGRESS')">On the way</button>` : ''}
+            ${s.status === 'IN_PROGRESS' ? `<button class="btn btn-sm" style="background:#10B981;color:#fff;" onclick="resolve('${s.id}')">Mark resolved</button>` : ''}
+            ${s.open ? `<button class="btn btn-outline btn-sm" style="color:#EF4444;border-color:#EF4444;" onclick="reject('${s.id}')">Reject…</button>` : ''}
+          </div>
+        </div>`;
+    }
+
+    async function setStatus(id, status) {
+      try {
+        await RapidResQ.api.updateSosStatus(id, { status });
+        RapidResQ.showToast('SOS ' + id + ' → ' + status.replace(/_/g, ' '), 'success');
+        load();
+      } catch (err) {
+        RapidResQ.showToast(err.message || 'Update failed.', 'error');
+      }
+    }
+
+    async function assign(id) {
+      const select = document.getElementById('team-' + id);
+      const teamId = select ? select.value : '';
+      if (!teamId) { RapidResQ.showToast('Choose a response unit first.', 'warning'); return; }
+      try {
+        await RapidResQ.api.updateSosStatus(id, { status: 'ASSIGNED', teamId });
+        RapidResQ.showToast('Unit assigned to ' + id + '.', 'success');
+        load();
+      } catch (err) {
+        RapidResQ.showToast(err.message || 'Could not assign.', 'error');
+      }
+    }
+
+    async function resolve(id) {
+      const note = prompt('Resolution note (optional):', 'Help provided and family safe.');
+      if (note === null) return;
+      try {
+        await RapidResQ.api.updateSosStatus(id, { status: 'RESOLVED', note });
+        RapidResQ.showToast('SOS ' + id + ' resolved.', 'success');
+        load();
+      } catch (err) {
+        RapidResQ.showToast(err.message || 'Could not resolve.', 'error');
+      }
+    }
+
+    async function reject(id) {
+      const note = prompt('Why is this request rejected? (required)');
+      if (!note || !note.trim()) return;
+      try {
+        await RapidResQ.api.updateSosStatus(id, { status: 'REJECTED', note: note.trim() });
+        RapidResQ.showToast('SOS ' + id + ' rejected.', 'info');
+        load();
+      } catch (err) {
+        RapidResQ.showToast(err.message || 'Could not reject.', 'error');
+      }
+    }
+  </script>
+</body>
+</html>

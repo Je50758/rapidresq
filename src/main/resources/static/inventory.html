@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Relief Inventory | RapidResQ</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div id="navbar-placeholder"></div>
+
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title"><span>📦</span> Relief Inventory</h1>
+        <p class="page-subtitle">Warehouses, stock lines and every hand-over to the community. A distribution lowers stock and keeps a record.</p>
+      </div>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+        <button class="btn btn-outline btn-sm" onclick="loadAll()">Refresh</button>
+        <button class="btn btn-primary btn-sm" id="new-warehouse-btn" onclick="toggleWarehouseForm()" hidden>+ Warehouse</button>
+      </div>
+    </div>
+
+    <div class="grid-4" style="margin-bottom:1rem;">
+      <div class="kpi-card kpi-blue">
+        <div><div class="kpi-label">Warehouses</div><div class="kpi-value" id="sum-warehouses">-</div><div class="kpi-subtext" id="sum-active">active</div></div>
+        <div class="kpi-icon">🏬</div>
+      </div>
+      <div class="kpi-card kpi-emerald">
+        <div><div class="kpi-label">Stock Lines</div><div class="kpi-value" id="sum-items">-</div><div class="kpi-subtext">tracked items</div></div>
+        <div class="kpi-icon">📦</div>
+      </div>
+      <div class="kpi-card kpi-amber">
+        <div><div class="kpi-label">Units In Store</div><div class="kpi-value" id="sum-units">-</div><div class="kpi-subtext">sum of all units</div></div>
+        <div class="kpi-icon">🧮</div>
+      </div>
+      <div class="kpi-card kpi-red">
+        <div><div class="kpi-label">Low Stock</div><div class="kpi-value" id="sum-low">-</div><div class="kpi-subtext">at or below reorder level</div></div>
+        <div class="kpi-icon">⚠️</div>
+      </div>
+    </div>
+
+    <div class="card" id="low-stock-card" style="padding:1rem; display:none;">
+      <div style="font-weight:800; font-size:0.9rem; margin-bottom:0.5rem;">⚠️ Reorder soon</div>
+      <div id="low-stock-list" class="inventory-low-list"></div>
+    </div>
+
+    <div class="card" id="warehouse-form-card" style="padding:1rem; margin-top:1rem;" hidden>
+      <h3 style="margin:0 0 0.6rem; font-size:1rem;">Add warehouse</h3>
+      <div class="shelter-form-grid">
+        <label>Name <input class="form-control" id="wh-name" maxlength="120"></label>
+        <label>Address <input class="form-control" id="wh-address" maxlength="255"></label>
+        <label>Latitude <input class="form-control" id="wh-lat" type="number" step="0.0001" value="23.8067"></label>
+        <label>Longitude <input class="form-control" id="wh-lon" type="number" step="0.0001" value="90.3686"></label>
+        <label>Contact <input class="form-control" id="wh-contact" maxlength="30"></label>
+      </div>
+      <div class="shelter-status" id="wh-status"></div>
+      <div style="display:flex; gap:0.5rem; margin-top:0.7rem;">
+        <button class="btn btn-primary btn-sm" onclick="saveWarehouse()">Save warehouse</button>
+        <button class="btn btn-outline btn-sm" onclick="toggleWarehouseForm(false)">Cancel</button>
+      </div>
+    </div>
+
+    <div class="inventory-layout" style="margin-top:1rem;">
+      <div class="card" style="padding:0.8rem;">
+        <div style="font-weight:800; font-size:0.85rem; padding:0.3rem 0.4rem 0.6rem;">Warehouses</div>
+        <div id="warehouse-list" class="inventory-warehouse-list">
+          <div class="inventory-muted">Loading…</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card" style="padding:1rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+            <div style="font-weight:800; font-size:0.95rem;" id="stock-title">Select a warehouse</div>
+            <button class="btn btn-outline btn-sm" id="new-item-btn" onclick="toggleItemForm()" hidden>+ Stock line</button>
+          </div>
+
+          <div id="item-form" style="margin-top:0.8rem;" hidden>
+            <div class="shelter-form-grid">
+              <label>Item <input class="form-control" id="it-name" maxlength="120"></label>
+              <label>Category
+                <select class="form-control form-select" id="it-category">
+                  <option value="FOOD">Food</option>
+                  <option value="WATER">Drinking water</option>
+                  <option value="MEDICINE">Medicine</option>
+                  <option value="SHELTER_KIT">Shelter kit</option>
+                  <option value="CLOTHING">Clothing</option>
+                  <option value="HYGIENE">Hygiene</option>
+                  <option value="EQUIPMENT">Equipment</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </label>
+              <label>Unit <input class="form-control" id="it-unit" maxlength="50" placeholder="kg, packet, kit"></label>
+              <label>Quantity <input class="form-control" id="it-qty" type="number" min="0" value="0"></label>
+              <label>Reorder level <input class="form-control" id="it-reorder" type="number" min="0" value="0"></label>
+            </div>
+            <div class="shelter-status" id="it-status"></div>
+            <div style="display:flex; gap:0.5rem; margin-top:0.6rem;">
+              <button class="btn btn-primary btn-sm" onclick="saveItem()">Save stock line</button>
+              <button class="btn btn-outline btn-sm" onclick="toggleItemForm(false)">Cancel</button>
+            </div>
+          </div>
+
+          <div id="stock-table" style="margin-top:0.8rem;">
+            <div class="inventory-muted">Pick a warehouse to see its stock.</div>
+          </div>
+        </div>
+
+        <div class="card" style="padding:1rem; margin-top:1rem;">
+          <div style="font-weight:800; font-size:0.95rem; margin-bottom:0.6rem;">Hand over goods</div>
+          <div class="shelter-form-grid">
+            <label class="wide">Item
+              <select class="form-control form-select" id="dis-item"></select>
+            </label>
+            <label>Quantity <input class="form-control" id="dis-qty" type="number" min="1" value="1"></label>
+            <label>Recipient <input class="form-control" id="dis-recipient" maxlength="120" placeholder="Family, ward or group"></label>
+            <label>Location <input class="form-control" id="dis-location" maxlength="255" placeholder="Where the goods went"></label>
+            <label class="wide">Note <input class="form-control" id="dis-note" maxlength="500"></label>
+          </div>
+          <div class="shelter-status" id="dis-status"></div>
+          <div style="margin-top:0.7rem;">
+            <button class="btn btn-primary btn-sm" onclick="distribute()">Record distribution</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="padding:1rem; margin-top:1rem;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+        <div style="font-weight:800; font-size:0.95rem;">Distribution history</div>
+        <button class="btn btn-outline btn-sm" onclick="loadDistributions()">Refresh history</button>
+      </div>
+      <div id="distribution-list" style="margin-top:0.7rem;">
+        <div class="inventory-muted">Loading…</div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    let warehouses = [];
+    let selectedId = null;
+    let selectedItems = [];
+    let isAdmin = false;
+
+    document.addEventListener('DOMContentLoaded', () => {
+      RapidResQ.renderNavbar('inventory');
+      if (!RapidResQ.requireAuth()) return;
+      if (!RapidResQ.hasRole('ADMIN') && !RapidResQ.hasRole('RESPONSE_TEAM')) {
+        document.getElementById('warehouse-list').innerHTML =
+          '<div class="inventory-muted">This page is for administrators and response teams.</div>';
+        return;
+      }
+      isAdmin = RapidResQ.hasRole('ADMIN');
+      document.getElementById('new-warehouse-btn').hidden = !isAdmin;
+      loadAll();
+    });
+
+    async function loadAll() {
+      await Promise.all([loadSummary(), loadWarehouses(), loadDistributions()]);
+      if (selectedId) await selectWarehouse(selectedId);
+    }
+
+    async function loadSummary() {
+      try {
+        const s = await RapidResQ.api.getInventorySummary();
+        document.getElementById('sum-warehouses').textContent = s.warehouseCount;
+        document.getElementById('sum-active').textContent = `${s.activeWarehouseCount} active`;
+        document.getElementById('sum-items').textContent = s.itemCount;
+        document.getElementById('sum-units').textContent = Number(s.totalUnits).toLocaleString();
+        document.getElementById('sum-low').textContent = s.lowStockCount;
+        const low = await RapidResQ.api.getLowStockItems();
+        const card = document.getElementById('low-stock-card');
+        card.style.display = low.length ? 'block' : 'none';
+        document.getElementById('low-stock-list').innerHTML = low.map(i =>
+          `<span class="inventory-low-chip">${escapeHtml(i.name)} · ${i.quantity} ${escapeHtml(i.unit)} (reorder ${i.reorderLevel})</span>`
+        ).join('');
+      } catch (err) {
+        RapidResQ.showToast(err.message || 'Could not load the stock summary.', 'warning');
+      }
+    }
+
+    async function loadWarehouses() {
+      try {
+        warehouses = await RapidResQ.api.getWarehouses(true);
+        document.getElementById('warehouse-list').innerHTML = warehouses.map(w => `
+          <button type="button" class="inventory-warehouse ${w.id === selectedId ? 'selected' : ''}" onclick="selectWarehouse('${w.id}')">
+            <div style="display:flex; justify-content:space-between; gap:0.5rem;">
+              <strong>${escapeHtml(w.name)}</strong>
+              <span class="badge ${w.active ? 'badge-status-resolved' : 'badge-critical'}">${w.active ? 'ACTIVE' : 'CLOSED'}</span>
+            </div>
+            <div class="inventory-muted">${w.id} · ${escapeHtml(w.address)}</div>
+            <div class="inventory-muted">${w.itemCount} lines · ${w.lowStockCount} low</div>
+          </button>`).join('') || '<div class="inventory-muted">No warehouses yet.</div>';
+      } catch (err) {
+        document.getElementById('warehouse-list').innerHTML =
+          `<div class="inventory-muted">Could not load warehouses: ${escapeHtml(err.message || 'error')}</div>`;
+      }
+    }
+
+    async function selectWarehouse(id) {
+      selectedId = id;
+      const wh = warehouses.find(w => w.id === id);
+      document.getElementById('stock-title').textContent = wh ? `${wh.name} — stock` : 'Select a warehouse';
+      document.getElementById('new-item-btn').hidden = !isAdmin || !wh || !wh.active;
+      loadWarehouses();
+      try {
+        selectedItems = await RapidResQ.api.getWarehouseItems(id);
+        const box = document.getElementById('stock-table');
+        box.innerHTML = selectedItems.length ? `
+          <div class="table-responsive">
+            <table class="table">
+              <thead><tr><th>Item</th><th>Category</th><th>In store</th><th>Reorder</th><th>State</th>${isAdmin ? '<th>Adjust</th>' : ''}</tr></thead>
+              <tbody>
+                ${selectedItems.map(i => `
+                  <tr>
+                    <td><strong>${escapeHtml(i.name)}</strong></td>
+                    <td>${escapeHtml(i.categoryLabel || i.category)}</td>
+                    <td>${i.quantity.toLocaleString()} ${escapeHtml(i.unit)}</td>
+                    <td>${i.reorderLevel}</td>
+                    <td><span class="badge ${i.lowStock ? 'badge-critical' : 'badge-status-resolved'}">${i.lowStock ? 'LOW' : 'OK'}</span></td>
+                    ${isAdmin ? `<td>
+                      <button class="btn btn-outline btn-sm" onclick="adjust('${i.id}', 1)">+ Add</button>
+                      <button class="btn btn-outline btn-sm" onclick="adjust('${i.id}', -1)">− Correct</button>
+                    </td>` : ''}
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>` : '<div class="inventory-muted">This warehouse has no stock lines.</div>';
+
+        const select = document.getElementById('dis-item');
+        select.innerHTML = selectedItems.map(i =>
+          `<option value="${i.id}" ${i.quantity <= 0 ? 'disabled' : ''}>${escapeHtml(i.name)} · ${i.quantity} ${escapeHtml(i.unit)} left</option>`
+        ).join('') || '<option value="">No stock in this warehouse</option>';
+      } catch (err) {
+        document.getElementById('stock-table').innerHTML =
+          `<div class="inventory-muted">Could not load stock: ${escapeHtml(err.message || 'error')}</div>`;
+      }
+    }
+
+    async function adjust(itemId, sign) {
+      const item = selectedItems.find(i => i.id === itemId);
+      if (!item) return;
+      const answer = prompt(sign > 0 ? `How many ${item.unit} arrived?` : `How many ${item.unit} should be removed?`, '10');
+      if (answer === null) return;
+      const amount = Math.abs(parseInt(answer, 10));
+      if (!amount) { RapidResQ.showToast('Enter a whole number above zero.', 'warning'); return; }
+      try {
+        await RapidResQ.api.adjustStock(itemId, sign * amount, sign > 0 ? 'Delivery' : 'Stock correction');
+        RapidResQ.showToast('Stock updated.', 'success');
+        await selectWarehouse(selectedId);
+        loadSummary();
+      } catch (err) {
+        RapidResQ.showToast(err.message || 'Could not change the stock.', 'warning');
+      }
+    }
+
+    async function distribute() {
+      const status = document.getElementById('dis-status');
+      const payload = {
+        itemId: document.getElementById('dis-item').value,
+        quantity: parseInt(document.getElementById('dis-qty').value, 10),
+        recipient: document.getElementById('dis-recipient').value.trim(),
+        location: document.getElementById('dis-location').value.trim(),
+        note: document.getElementById('dis-note').value.trim()
+      };
+      if (!payload.itemId) { status.textContent = 'Choose a stock item first.'; return; }
+      if (!payload.recipient) { status.textContent = 'Recipient is required.'; return; }
+      if (!payload.quantity || payload.quantity < 1) { status.textContent = 'Quantity must be at least 1.'; return; }
+      status.textContent = 'Saving…';
+      try {
+        await RapidResQ.api.distributeStock(payload);
+        status.textContent = '';
+        RapidResQ.showToast('Distribution recorded. Stock is lower by ' + payload.quantity + '.', 'success');
+        document.getElementById('dis-recipient').value = '';
+        document.getElementById('dis-note').value = '';
+        document.getElementById('dis-qty').value = '1';
+        await selectWarehouse(selectedId);
+        loadSummary();
+        loadDistributions();
+      } catch (err) {
+        status.textContent = err.message || 'Could not record the distribution.';
+      }
+    }
+
+    async function loadDistributions() {
+      const box = document.getElementById('distribution-list');
+      try {
+        const rows = await RapidResQ.api.getDistributions(selectedId || undefined);
+        box.innerHTML = rows.length ? `
+          <div class="table-responsive">
+            <table class="table">
+              <thead><tr><th>ID</th><th>Item</th><th>Quantity</th><th>Recipient</th><th>Location</th><th>By</th><th>When</th></tr></thead>
+              <tbody>
+                ${rows.slice(0, 25).map(d => `
+                  <tr>
+                    <td style="font-family:var(--font-mono);">${d.id}</td>
+                    <td>${escapeHtml(d.itemName)}</td>
+                    <td>${d.quantity}</td>
+                    <td>${escapeHtml(d.recipient)}</td>
+                    <td>${escapeHtml(d.location || '—')}</td>
+                    <td>${escapeHtml(d.distributedBy)}</td>
+                    <td>${RapidResQ.formatDate(d.distributedAt)}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>` : '<div class="inventory-muted">No distributions recorded yet.</div>';
+      } catch (err) {
+        box.innerHTML = `<div class="inventory-muted">Could not load history: ${escapeHtml(err.message || 'error')}</div>`;
+      }
+    }
+
+    function toggleWarehouseForm(force) {
+      const card = document.getElementById('warehouse-form-card');
+      card.hidden = force !== undefined ? !force : !card.hidden;
+    }
+
+    async function saveWarehouse() {
+      const status = document.getElementById('wh-status');
+      const payload = {
+        name: document.getElementById('wh-name').value.trim(),
+        address: document.getElementById('wh-address').value.trim(),
+        latitude: Number(document.getElementById('wh-lat').value),
+        longitude: Number(document.getElementById('wh-lon').value),
+        contactNumber: document.getElementById('wh-contact').value.trim()
+      };
+      if (!payload.name || !payload.address) { status.textContent = 'Name and address are required.'; return; }
+      try {
+        await RapidResQ.api.createWarehouse(payload);
+        RapidResQ.showToast('Warehouse added.', 'success');
+        toggleWarehouseForm(false);
+        ['wh-name', 'wh-address', 'wh-contact'].forEach(id => document.getElementById(id).value = '');
+        loadAll();
+      } catch (err) {
+        status.textContent = err.message || 'Could not save the warehouse.';
+      }
+    }
+
+    function toggleItemForm(force) {
+      const box = document.getElementById('item-form');
+      box.hidden = force !== undefined ? !force : !box.hidden;
+    }
+
+    async function saveItem() {
+      const status = document.getElementById('it-status');
+      const payload = {
+        name: document.getElementById('it-name').value.trim(),
+        category: document.getElementById('it-category').value,
+        unit: document.getElementById('it-unit').value.trim(),
+        quantity: parseInt(document.getElementById('it-qty').value, 10) || 0,
+        reorderLevel: parseInt(document.getElementById('it-reorder').value, 10) || 0
+      };
+      if (!payload.name || !payload.unit) { status.textContent = 'Item name and unit are required.'; return; }
+      try {
+        await RapidResQ.api.createInventoryItem(selectedId, payload);
+        RapidResQ.showToast('Stock line added.', 'success');
+        toggleItemForm(false);
+        ['it-name', 'it-unit'].forEach(id => document.getElementById(id).value = '');
+        document.getElementById('it-qty').value = '0';
+        await selectWarehouse(selectedId);
+        loadSummary();
+      } catch (err) {
+        status.textContent = err.message || 'Could not save the stock line.';
+      }
+    }
+
+    function escapeHtml(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+  </script>
+</body>
+</html>

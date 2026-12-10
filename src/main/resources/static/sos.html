@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Emergency SOS | RapidResQ</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div id="navbar-placeholder"></div>
+
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title" style="color:var(--accent-red);"><span>🆘</span> Emergency SOS</h1>
+        <p class="page-subtitle">Ask RapidResQ for immediate help. A coordinator reviews every request.</p>
+      </div>
+      <a href="/map.html" class="btn btn-outline btn-sm">🗺️ Live map</a>
+    </div>
+
+    <div class="card sos-disclaimer">
+      ⚠️ This sends a request inside RapidResQ. It does <strong>not</strong> call 999 or any government service.
+      If life is in immediate danger, call the national emergency number yourself.
+    </div>
+
+    <div class="sos-layout">
+      <div class="card" style="padding:1.5rem;">
+        <form id="sos-form">
+          <label class="form-label">1. What do you need?</label>
+          <div class="sos-categories" id="sos-categories">
+            <label class="sos-cat"><input type="radio" name="category" value="MEDICAL" checked><span>🩺<br>Medical</span></label>
+            <label class="sos-cat"><input type="radio" name="category" value="RESCUE"><span>🛟<br>Rescue</span></label>
+            <label class="sos-cat"><input type="radio" name="category" value="EVACUATION"><span>🚶<br>Evacuation</span></label>
+            <label class="sos-cat"><input type="radio" name="category" value="FOOD_WATER"><span>🍚<br>Food &amp; water</span></label>
+            <label class="sos-cat"><input type="radio" name="category" value="SHELTER"><span>🏠<br>Shelter</span></label>
+            <label class="sos-cat"><input type="radio" name="category" value="OTHER"><span>⚠️<br>Other</span></label>
+          </div>
+
+          <div class="form-group" style="margin-top:1rem;">
+            <label class="form-label" for="sos-location">2. Where are you?</label>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <input type="text" id="sos-location" class="form-control" style="flex:1; min-width:220px;"
+                     placeholder="Area, road, landmark" required>
+              <button type="button" class="btn btn-outline" onclick="useMyLocation()">📍 Use my location</button>
+            </div>
+            <div id="sos-coords" style="font-size:0.72rem; color:var(--text-muted); margin-top:0.35rem;">No GPS point yet. A written address is enough.</div>
+            <input type="hidden" id="sos-lat">
+            <input type="hidden" id="sos-lon">
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:1rem;">
+            <div class="form-group">
+              <label class="form-label" for="sos-people">3. People affected</label>
+              <input type="number" id="sos-people" class="form-control" min="0" value="1" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="sos-description">Short note (optional)</label>
+              <input type="text" id="sos-description" class="form-control" maxlength="1000" placeholder="e.g. child with fever, water rising">
+            </div>
+          </div>
+
+          <button type="submit" id="sos-submit" class="btn btn-danger btn-lg sos-send" style="width:100%;">
+            🆘 Send SOS now
+          </button>
+          <div id="sos-status-line" class="voice-status" style="text-align:center;"></div>
+        </form>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:1rem;">
+        <div class="card" id="sos-tracking" style="padding:1.25rem; display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+            <strong id="sos-tracking-id">SOS</strong>
+            <span class="badge" id="sos-tracking-badge">SUBMITTED</span>
+          </div>
+          <div id="sos-tracking-info" style="font-size:0.8rem; color:var(--text-muted); margin-top:0.35rem;"></div>
+          <div class="sos-timeline" id="sos-timeline"></div>
+          <button class="btn btn-outline btn-sm" id="sos-cancel" onclick="cancelCurrent()" style="display:none;">Cancel this SOS</button>
+        </div>
+
+        <div class="card" style="padding:1.25rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
+            <strong style="font-size:0.9rem;">📋 My SOS requests</strong>
+            <button class="btn btn-outline btn-sm" style="font-size:0.7rem; padding:2px 8px;" onclick="loadMine()">Refresh</button>
+          </div>
+          <div id="sos-history" style="font-size:0.8rem;"><span style="color:var(--text-muted);">Sign in to see your requests.</span></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    const SOS_FLOW = ['SUBMITTED', 'UNDER_REVIEW', 'VERIFIED', 'ASSIGNED', 'ACKNOWLEDGED', 'IN_PROGRESS', 'RESOLVED'];
+    let currentSosId = null;
+
+    document.addEventListener('DOMContentLoaded', () => {
+      RapidResQ.renderNavbar('sos');
+      const signedIn = RapidResQ.isAuthenticated();
+      if (!signedIn) {
+        document.getElementById('sos-status-line').innerHTML =
+          'Please <a href="/login.html?redirect=%2Fsos.html" style="color:#2563EB;font-weight:700;">sign in</a> to send an SOS.';
+        document.getElementById('sos-submit').disabled = true;
+      } else {
+        loadMine();
+      }
+      document.getElementById('sos-form').addEventListener('submit', sendSos);
+      setInterval(loadMine, 20000);
+    });
+
+    async function sendSos(e) {
+      e.preventDefault();
+      const btn = document.getElementById('sos-submit');
+      btn.disabled = true;
+      const payload = {
+        category: document.querySelector('input[name="category"]:checked').value,
+        location: document.getElementById('sos-location').value.trim(),
+        description: document.getElementById('sos-description').value.trim(),
+        affectedPeople: parseInt(document.getElementById('sos-people').value) || 0
+      };
+      const lat = document.getElementById('sos-lat').value;
+      const lon = document.getElementById('sos-lon').value;
+      if (lat && lon) { payload.latitude = parseFloat(lat); payload.longitude = parseFloat(lon); }
+      try {
+        const res = await RapidResQ.api.createSos(payload);
+        RapidResQ.showToast('SOS ' + res.id + ' sent. A coordinator will review it.', 'success');
+        showTracking(res);
+        loadMine();
+      } catch (err) {
+        RapidResQ.showToast(err.message || 'Could not send SOS.', 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function badgeClass(status) {
+      if (status === 'RESOLVED') return 'badge-status-resolved';
+      if (status === 'REJECTED' || status === 'CANCELLED') return 'badge-critical';
+      if (status === 'VERIFIED' || status === 'ASSIGNED' || status === 'ACKNOWLEDGED' || status === 'IN_PROGRESS') return 'badge-status-verified';
+      return 'badge-moderate';
+    }
+
+    function showTracking(sos) {
+      currentSosId = sos.id;
+      document.getElementById('sos-tracking').style.display = 'block';
+      document.getElementById('sos-tracking-id').textContent = sos.id + ' · ' + (sos.categoryIcon || '') + ' ' + (sos.categoryLabel || '');
+      document.getElementById('sos-tracking-info').textContent =
+        sos.location + ' · ' + sos.affectedPeople + ' affected · started ' + (sos.createdAt || '');
+      const badge = document.getElementById('sos-tracking-badge');
+      badge.className = 'badge ' + badgeClass(sos.status);
+      badge.textContent = sos.status.replace(/_/g, ' ');
+
+      const timeline = document.getElementById('sos-timeline');
+      if (sos.status === 'REJECTED' || sos.status === 'CANCELLED') {
+        timeline.innerHTML = `<div class="sos-step ${sos.status === 'REJECTED' ? 'failed' : 'cancelled'}">
+          <strong>${sos.status}</strong><div>${sos.statusNote || ''}</div></div>`;
+      } else {
+        const currentIndex = SOS_FLOW.indexOf(sos.status);
+        timeline.innerHTML = SOS_FLOW.map((step, i) => `
+          <div class="sos-step ${i < currentIndex ? 'done' : ''} ${i === currentIndex ? 'current' : ''}">
+            <span class="sos-dot"></span>
+            <div><strong>${step.replace(/_/g, ' ')}</strong>
+            ${i === currentIndex && sos.statusNote ? '<div>' + sos.statusNote + '</div>' : ''}</div>
+          </div>`).join('');
+      }
+      document.getElementById('sos-cancel').style.display = sos.open ? 'inline-block' : 'none';
+    }
+
+    async function loadMine() {
+      if (!RapidResQ.isAuthenticated()) return;
+      try {
+        const list = await RapidResQ.api.getMySos();
+        const box = document.getElementById('sos-history');
+        if (!list.length) {
+          box.innerHTML = '<span style="color:var(--text-muted);">No SOS requests yet.</span>';
+          return;
+        }
+        box.innerHTML = list.map(s => `
+          <div class="sos-history-row" onclick='openRequest(${JSON.stringify(s).replace(/'/g, "&#39;")})'>
+            <div>
+              <div style="font-weight:700;">${s.categoryIcon || ''} ${s.categoryLabel || s.category}</div>
+              <div style="font-size:0.72rem; color:var(--text-muted);">${s.id} · ${s.location}</div>
+              <div style="font-size:0.7rem; color:var(--text-muted);">${s.createdAt || ''}</div>
+            </div>
+            <span class="badge ${badgeClass(s.status)}">${s.status.replace(/_/g, ' ')}</span>
+          </div>`).join('');
+        const latest = list[0];
+        if (!currentSosId || list.every(s => s.id !== currentSosId)) showTracking(latest);
+        else showTracking(list.find(s => s.id === currentSosId));
+      } catch (err) {
+        document.getElementById('sos-history').textContent = 'Could not load your requests right now.';
+      }
+    }
+
+    function openRequest(sos) {
+      currentSosId = sos.id;
+      showTracking(sos);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    async function cancelCurrent() {
+      if (!currentSosId || !confirm('Cancel SOS ' + currentSosId + '?')) return;
+      try {
+        const res = await RapidResQ.api.cancelSos(currentSosId);
+        RapidResQ.showToast('SOS cancelled.', 'info');
+        showTracking(res);
+        loadMine();
+      } catch (err) {
+        RapidResQ.showToast(err.message || 'Could not cancel.', 'error');
+      }
+    }
+
+    function useMyLocation() {
+      const label = document.getElementById('sos-coords');
+      if (!navigator.geolocation) { label.textContent = 'This browser cannot read your location.'; return; }
+      label.textContent = 'Getting your location…';
+      navigator.geolocation.getCurrentPosition(pos => {
+        document.getElementById('sos-lat').value = pos.coords.latitude.toFixed(5);
+        document.getElementById('sos-lon').value = pos.coords.longitude.toFixed(5);
+        document.getElementById('sos-location').value =
+          document.getElementById('sos-location').value ||
+          'GPS ' + pos.coords.latitude.toFixed(4) + ', ' + pos.coords.longitude.toFixed(4);
+        label.textContent = 'GPS point attached: ' + pos.coords.latitude.toFixed(4) + ', ' + pos.coords.longitude.toFixed(4);
+      }, () => { label.textContent = 'Location was not shared. Please type your area.'; },
+      { enableHighAccuracy: true, timeout: 8000 });
+    }
+  </script>
+</body>
+</html>

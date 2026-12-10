@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Dispatch | RapidResQ</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div id="navbar-placeholder"></div>
+
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title"><span>🎯</span> Smart Dispatch</h1>
+        <p class="page-subtitle">Ranked response units with the reason for each score. A dispatcher still confirms every assignment.</p>
+      </div>
+      <button class="btn btn-outline btn-sm" onclick="loadIncidents()">Refresh incidents</button>
+    </div>
+
+    <div class="dispatch-layout">
+      <div class="card" style="padding:1rem;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
+          <strong style="font-size:0.88rem;">Open incidents</strong>
+          <span id="incident-count" style="font-size:0.72rem; color:var(--text-muted);"></span>
+        </div>
+        <div id="dispatch-incidents"><span style="font-size:0.8rem; color:var(--text-muted);">Loading…</span></div>
+      </div>
+
+      <div>
+        <div class="card" id="weights-card" style="padding:0.85rem 1rem; display:none;">
+          <div style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.4rem;">
+            Score weights. Higher is better. Eligibility needs the right training and an available unit.
+          </div>
+          <div id="weight-chips" style="display:flex; gap:0.4rem; flex-wrap:wrap;"></div>
+        </div>
+
+        <div id="dispatch-results" style="margin-top:1rem;">
+          <div class="card" style="padding:1.25rem; color:var(--text-muted);">
+            Choose an incident on the left to see ranked units.
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    let incidents = [];
+    let selectedId = null;
+
+    document.addEventListener('DOMContentLoaded', () => {
+      RapidResQ.renderNavbar('dispatch');
+      if (!RapidResQ.requireAuth()) return;
+      if (!RapidResQ.hasRole('ADMIN') && !RapidResQ.hasRole('RESPONSE_TEAM')) {
+        document.getElementById('dispatch-results').innerHTML =
+          '<div class="card" style="padding:1rem;">This page is for administrators and response teams.</div>';
+        return;
+      }
+      loadIncidents();
+    });
+
+    async function loadIncidents() {
+      const box = document.getElementById('dispatch-incidents');
+      try {
+        const all = await RapidResQ.api.getIncidents();
+        incidents = all.filter(i => i.status !== 'RESOLVED');
+        document.getElementById('incident-count').textContent = incidents.length + ' open';
+        if (!incidents.length) {
+          box.innerHTML = '<span style="font-size:0.8rem; color:var(--text-muted);">No open incidents.</span>';
+          return;
+        }
+        box.innerHTML = incidents.map(i => `
+          <div class="dispatch-item ${i.id === selectedId ? 'active' : ''}" onclick="selectIncident('${i.id}')">
+            <div style="display:flex; justify-content:space-between; gap:0.4rem;">
+              <strong style="font-size:0.8rem;">${typeIcon(i.disasterType)} ${i.id}</strong>
+              <span class="badge ${i.severity === 'CRITICAL' ? 'badge-critical' : i.severity === 'HIGH' ? 'badge-high' : 'badge-moderate'}" style="font-size:0.6rem;">${i.severity}</span>
+            </div>
+            <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">${i.location}</div>
+            <div style="font-size:0.68rem; color:var(--text-muted); margin-top:3px;">
+              ${i.disasterType} · ${i.status}${i.assignedTeamId ? ' · unit ' + i.assignedTeamId : ''}
+            </div>
+          </div>`).join('');
+        if (!selectedId && incidents.length) selectIncident(incidents[0].id);
+      } catch (err) {
+        box.innerHTML = '<span style="color:#EF4444; font-size:0.8rem;">Could not load incidents: ' + (err.message || 'error') + '</span>';
+      }
+    }
+
+    function typeIcon(t) {
+      return { FIRE: '🔥', FLOOD: '🌊', ACCIDENT: '🚗', EARTHQUAKE: '🌋' }[t] || '⚠️';
+    }
+
+    async function selectIncident(id) {
+      selectedId = id;
+      document.querySelectorAll('.dispatch-item').forEach(el => el.classList.toggle('active', el.textContent.includes(id)));
+      const box = document.getElementById('dispatch-results');
+      box.innerHTML = '<div class="card" style="padding:1.25rem; color:var(--text-muted);">Ranking units…</div>';
+      try {
+        const data = await RapidResQ.api.getDispatchRecommendations(id);
+        renderWeights(data.weights);
+        const inc = incidents.find(i => i.id === id) || {};
+
+        const cards = data.recommendations.map((r, index) => {
+          const bars = Object.entries(data.weights).map(([key, weight]) => `
+            <div class="rec-bar-row">
+              <span class="rec-bar-label">${key}</span>
+              <div class="rec-bar-track"><div class="rec-bar-fill" style="width:${r.breakdown[key]}%;"></div></div>
+              <span class="rec-bar-value">${r.breakdown[key]}</span>
+              <span class="rec-bar-weight">×${weight}</span>
+            </div>`).join('');
+          return `
+            <div class="card rec-card ${r.eligible ? '' : 'rec-ineligible'}">
+              <div style="display:flex; gap:0.75rem; justify-content:space-between; flex-wrap:wrap;">
+                <div>
+                  <div style="font-size:0.72rem; color:var(--text-muted);">#${index + 1} ${r.eligible ? 'eligible' : 'not eligible'}</div>
+                  <div style="font-weight:800; font-size:0.95rem;">${r.teamName}</div>
+                  <div style="font-size:0.74rem; color:var(--text-muted);">
+                    ${r.specialization}${r.leaderName ? ' · leader ' + r.leaderName : ''}${r.memberCount ? ' · ' + r.memberCount + ' members' : ''}
+                  </div>
+                </div>
+                <div style="text-align:right;">
+                  <div class="rec-score">${r.score}</div>
+                  <div style="font-size:0.66rem; color:var(--text-muted);">out of 100</div>
+                  <span class="badge ${r.eligible ? 'badge-status-verified' : 'badge-status-resolved'}" style="font-size:0.62rem;">${r.status}</span>
+                </div>
+              </div>
+
+              <ul class="rec-reasons">
+                ${r.reasons.map(x => `<li>${x}</li>`).join('')}
+              </ul>
+              <details>
+                <summary style="cursor:pointer; font-size:0.74rem; color:#2563EB; font-weight:700;">Score breakdown</summary>
+                <div style="margin-top:0.5rem;">${bars}</div>
+              </details>
+
+              <div style="margin-top:0.75rem;">
+                ${r.eligible
+                  ? (RapidResQ.hasRole('ADMIN')
+                      ? `<button class="btn btn-primary btn-sm" onclick="assignUnit('${r.teamId}', '${r.teamName.replace(/'/g, "\\'")}')">Assign ${r.teamName.split(' ')[0]}…</button>`
+                      : `<span style="font-size:0.72rem; color:var(--text-muted);">Admin approval is needed to assign.</span>`)
+                  : ''}
+              </div>
+            </div>`;
+        }).join('');
+
+        const eligibleCount = data.recommendations.filter(r => r.eligible).length;
+        box.innerHTML = `
+          <div class="card" style="padding:0.85rem 1rem; margin-bottom:0.75rem;">
+            <strong style="font-size:0.88rem;">${typeIcon(data.disasterType)} ${data.incidentId} — ${data.disasterType}</strong>
+            <div style="font-size:0.76rem; color:var(--text-muted);">${inc.location || ''} · ${eligibleCount} eligible unit(s) · ranked ${data.generatedAt}</div>
+          </div>
+          ${cards || '<div class="card" style="padding:1rem; color:var(--text-muted);">No response units to rank.</div>'}`;
+      } catch (err) {
+        box.innerHTML = '<div class="card" style="padding:1rem; color:#EF4444;">Could not rank units: ' + (err.message || 'error') + '</div>';
+      }
+    }
+
+    function renderWeights(weights) {
+      document.getElementById('weights-card').style.display = 'block';
+      document.getElementById('weight-chips').innerHTML = Object.entries(weights)
+        .map(([k, v]) => `<span class="rec-chip">${k} <strong>${Math.round(v * 100)}%</strong></span>`).join('');
+    }
+
+    async function assignUnit(teamId, teamName) {
+      if (!selectedId) return;
+      if (!confirm('Assign ' + teamName + ' to ' + selectedId + '?')) return;
+      try {
+        await RapidResQ.api.reassignIncident(selectedId, teamId);
+        RapidResQ.showToast(teamName + ' assigned to ' + selectedId + '.', 'success');
+        await loadIncidents();
+        selectIncident(selectedId);
+      } catch (err) {
+        RapidResQ.showToast(err.message || 'Could not assign this unit.', 'error');
+      }
+    }
+  </script>
+</body>
+</html>

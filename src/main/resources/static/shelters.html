@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shelters & Hospitals | RapidResQ</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div id="navbar-placeholder"></div>
+
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title"><span>🏠</span> Shelters &amp; Hospitals</h1>
+        <p class="page-subtitle">Find an active shelter, hospital or safe area near you. Distances are straight-line estimates.</p>
+      </div>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+        <button class="btn btn-primary btn-sm" onclick="useMyLocation()">📍 Near me</button>
+        <a class="btn btn-outline btn-sm" href="/map.html">🗺️ Open map</a>
+      </div>
+    </div>
+
+    <div class="card" style="padding:1rem;">
+      <div class="shelter-filters">
+        <input class="form-control" id="filter-q" type="search" placeholder="Search name or address…" oninput="scheduleLoad()">
+        <select class="form-control form-select" id="filter-type" onchange="load()">
+          <option value="">All types</option>
+          <option value="SHELTER">🏠 Shelters</option>
+          <option value="HOSPITAL">🏥 Hospitals</option>
+          <option value="SCHOOL">🏫 Schools</option>
+          <option value="MOSQUE">🕌 Mosques</option>
+          <option value="COMMUNITY_CENTER">🏘️ Community centers</option>
+          <option value="OPEN_FIELD">🏞️ Open fields</option>
+        </select>
+        <select class="form-control form-select" id="filter-capacity" onchange="load()">
+          <option value="">Any capacity</option>
+          <option value="100">100+ people</option>
+          <option value="500">500+ people</option>
+          <option value="1000">1000+ people</option>
+        </select>
+        <button class="btn btn-outline btn-sm" onclick="resetFilters()">Reset</button>
+      </div>
+      <div class="shelter-status" id="shelter-status">Loading facilities…</div>
+    </div>
+
+    <div class="shelter-grid" id="shelter-grid"></div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    let position = null;
+    let loadTimer = null;
+
+    document.addEventListener('DOMContentLoaded', () => {
+      RapidResQ.renderNavbar('shelters');
+      load();
+    });
+
+    function scheduleLoad() {
+      clearTimeout(loadTimer);
+      loadTimer = setTimeout(load, 250);
+    }
+
+    function resetFilters() {
+      document.getElementById('filter-q').value = '';
+      document.getElementById('filter-type').value = '';
+      document.getElementById('filter-capacity').value = '';
+      load();
+    }
+
+    function useMyLocation() {
+      if (!navigator.geolocation) {
+        RapidResQ.showToast('This browser cannot share your location.', 'warning');
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          position = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+          RapidResQ.showToast('Showing the nearest facilities first.', 'success');
+          load();
+        },
+        () => RapidResQ.showToast('Location was not shared. You can still search by name.', 'warning'),
+        { enableHighAccuracy: false, timeout: 8000 }
+      );
+    }
+
+    async function load() {
+      const grid = document.getElementById('shelter-grid');
+      const status = document.getElementById('shelter-status');
+      const params = {
+        q: document.getElementById('filter-q').value.trim(),
+        type: document.getElementById('filter-type').value,
+        minCapacity: document.getElementById('filter-capacity').value
+      };
+      if (position) {
+        params.lat = position.lat;
+        params.lon = position.lon;
+      }
+      try {
+        const list = await RapidResQ.api.getSafeLocations(params);
+        status.textContent = `${list.length} active facilit${list.length === 1 ? 'y' : 'ies'}` +
+          (position ? ' · nearest first' : '');
+        grid.innerHTML = list.length
+          ? list.map(cardHtml).join('')
+          : '<div class="card" style="padding:1.25rem; color:var(--text-muted);">No facility matches these filters.</div>';
+      } catch (err) {
+        status.textContent = 'Could not load facilities.';
+        grid.innerHTML = `<div class="card" style="padding:1.25rem; color:#EF4444;">${escapeHtml(err.message || 'Error')}</div>`;
+      }
+    }
+
+    function cardHtml(f) {
+      const openMaps = `https://www.openstreetmap.org/?mlat=${f.latitude}&mlon=${f.longitude}#map=17/${f.latitude}/${f.longitude}`;
+      return `
+        <div class="card shelter-card">
+          <div class="shelter-card-head">
+            <div>
+              <div class="shelter-card-title">${escapeHtml(f.name)}</div>
+              <div class="shelter-card-type">${escapeHtml(f.typeLabel || f.type)}</div>
+            </div>
+            ${f.distanceKm != null ? `<span class="shelter-distance">${f.distanceKm} km</span>` : ''}
+          </div>
+          <div class="shelter-card-address">📍 ${escapeHtml(f.address || '')}</div>
+          <div class="shelter-facts">
+            <span>👥 ${f.capacityPersons.toLocaleString()} people</span>
+            ${f.hasWaterSupply ? '<span class="shelter-chip">💧 Water</span>' : ''}
+            ${f.hasMedicalPoint ? '<span class="shelter-chip">🩺 Medical point</span>' : ''}
+          </div>
+          <div class="shelter-actions">
+            ${f.contactNumber ? `<a class="btn btn-outline btn-sm" href="tel:${escapeHtml(f.contactNumber)}">📞 Call</a>` : ''}
+            <a class="btn btn-outline btn-sm" href="${openMaps}" target="_blank" rel="noopener">🗺️ Directions</a>
+          </div>
+        </div>`;
+    }
+
+    function escapeHtml(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+  </script>
+</body>
+</html>
